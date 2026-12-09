@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}}: Super Monkey Ball 1 and 2 on your computer, online</title>
+<meta name="description" content="{{NAME}} plays Super Monkey Ball and Super Monkey Ball 2 on Windows, Mac and Linux: every course, every party game, online with friends. Bring your own discs.">
+<meta name="theme-color" content="#3fb6f2">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/Fredoka.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="sky">
+  <div class="cloud c1"></div><div class="cloud c2"></div><div class="cloud c3"></div>
+  <div class="wrap hero">
+    <div class="hero-text">
+      <img class="logo" src="icon.png" alt="" width="96" height="96">
+      <h1>{{NAME}}</h1>
+      <p class="strap">Super Monkey Ball and Super Monkey Ball 2 on your computer, as one game, online with friends.</p>
+      <a class="button big" id="main-download" href="#download">Download</a>
+      <p class="note" id="main-note">Windows, Mac and Linux. Free. Bring your own discs.</p>
+    </div>
+    <a class="hero-shot" href="shots/hero.webp"><img src="shots/hero.webp" alt="AiAi rolling across Slopes, a stage of Super Monkey Ball 2, in {{NAME}}" width="1920" height="1080"></a>
+  </div>
+</header>
+
+<main>
+
+  <section class="wrap" id="what">
+    <div class="plank"><h2>Roll, tilt, go bananas</h2></div>
+    <ul class="points">
+      <li><span class="ball b1"></span><b>Both games, one menu.</b> Every course of Super Monkey Ball and Super Monkey
+        Ball 2: Beginner to Master, the Extras, Story with its cutscenes, Challenge and Practice.</li>
+      <li><span class="ball b2"></span><b>Every party game.</b> Race, Fight, Target, Billiards, Bowling and Golf from
+        the first game; Boat, Shot, Dogfight, Soccer, Baseball and Tennis from the second.</li>
+      <li><span class="ball b3"></span><b>Online with friends.</b> Make a room, send the code, and the whole party goes
+        through the courses and party games together. Up to 8 players, 4 to a computer.</li>
+      <li><span class="ball b4"></span><b>Leaderboards.</b> Best times on every stage, for your party and for
+        everyone.</li>
+      <li><span class="ball b5"></span><b>A modern port.</b> Any resolution, widescreen, and smooth far above 60
+        frames a second, while the game underneath runs at the originals' own 60 steps. Keyboard, mouse or pads.</li>
+    </ul>
+  </section>
+
+  <section class="wrap" id="shots">
+    <div class="plank"><h2>Have a look</h2></div>
+    <div class="gallery">
+      <figure><a href="shots/stage1.webp"><img src="shots/stage1-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Super Monkey Ball's courses</figcaption></figure>
+      <figure><a href="shots/minimap.webp"><img src="shots/minimap-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Super Monkey Ball 2, with its map</figcaption></figure>
+      <figure><a href="shots/story.webp"><img src="shots/story-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Story's board</figcaption></figure>
+      <figure><a href="shots/cutscene.webp"><img src="shots/cutscene-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Story's cutscenes</figcaption></figure>
+      <figure><a href="shots/party1.webp"><img src="shots/party1-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Monkey Race</figcaption></figure>
+      <figure><a href="shots/party2.webp"><img src="shots/party2-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Monkey Boat</figcaption></figure>
+      <figure><a href="shots/party3.webp"><img src="shots/party3-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Monkey Bowling</figcaption></figure>
+      <figure><a href="shots/stages.webp"><img src="shots/stages-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>Every stage, with a look first</figcaption></figure>
+      <figure><a href="shots/theatre.webp"><img src="shots/theatre-t.webp" alt="" width="640" height="360" loading="lazy"></a><figcaption>The theatre</figcaption></figure>
+    </div>
+    <p class="small">Pictures of {{NAME}} running, at 1920x1080.</p>
+  </section>
+
+  <section class="wrap" id="download">
+    <div class="plank"><h2>Download</h2></div>
+    <div class="downloads">
+      <a class="button" data-os="windows" href="{{DOWNLOADS}}/{{NAME}}-windows.zip">Windows<small>10 and 11, 64-bit</small></a>
+      <a class="button" data-os="linux" href="{{DOWNLOADS}}/{{NAME}}-linux.zip">Linux<small>64-bit, glibc 2.38 and newer</small></a>
+      <a class="button" data-os="mac" href="{{DOWNLOADS}}/{{NAME}}-mac.zip">Mac<small>Apple Silicon, macOS 12 and newer</small><em class="tag">untested</em></a>
+    </div>
+    <p class="small">The Mac build is made on Linux and nobody has tried it on a Mac yet. If it runs, or doesn't,
+      say so on the <a href="{{SOURCE}}/issues">issues page</a>. Older versions are on the
+      <a href="{{SOURCE}}/releases">releases page</a>.</p>
+  </section>
+
+  <section class="wrap" id="start">
+    <div class="plank"><h2>Getting started</h2></div>
+    <ol class="steps">
+      <li><b>Make images of your own discs.</b> {{NAME}} plays the games you own and comes with none of them. You need
+        both, the North American (USA) releases: Super Monkey Ball (disc id GMBE8P) and Super Monkey Ball 2 (GM2E8P),
+        as <code>.iso</code>, <code>.gcm</code> or <code>.rvz</code> files made from your discs.</li>
+      <li><b>Unpack the zip</b> anywhere and run {{NAME}}.</li>
+      <li><b>Show it the discs.</b> Put both images in your Downloads folder or next to the program and it finds them
+        by itself. Anywhere else, the first start asks where they are: drop them on the window. It reads them in place,
+        copies nothing out and uploads nothing.</li>
+      <li><b>Play.</b> Alone, or make a room and send its code to friends. Everyone in a room needs both discs too.</li>
+    </ol>
+
+    <div class="cards">
+      <div class="card">
+        <h3>What you need</h3>
+        <ul>
+          <li>Windows 10 or 11 (64-bit), 64-bit Linux with glibc 2.38 or newer (Ubuntu 24.04, Fedora 39, Debian 13,
+            Arch), or a Mac with Apple Silicon on macOS 12 or newer.</li>
+          <li>Graphics with Vulkan: most from 2016 on. On a Mac it's built in.</li>
+          <li>A keyboard, a mouse or a pad. Pads work like a GameCube pad.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Keys</h3>
+        <table class="keys">
+          <tr><td>tilt</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or arrows</td></tr>
+          <tr><td>A / B</td><td><kbd>Space</kbd> <kbd>E</kbd></td></tr>
+          <tr><td>X / Y</td><td><kbd>Q</kbd> <kbd>F</kbd></td></tr>
+          <tr><td>L / R / Z</td><td><kbd>Z</kbd> <kbd>X</kbd> <kbd>V</kbd></td></tr>
+          <tr><td>pause</td><td><kbd>Enter</kbd></td></tr>
+          <tr><td>retry</td><td><kbd>R</kbd></td></tr>
+          <tr><td>fullscreen</td><td><kbd>F11</kbd></td></tr>
+        </table>
+        <p class="small">All of it can be changed in Settings.</p>
+      </div>
+      <div class="card">
+        <h3>On a Mac</h3>
+        <p>The app isn't signed by Apple. On macOS 15 and newer, try to open it, then System Settings, Privacy &amp;
+          Security, Open Anyway. On 12 to 14, right-click the app and choose Open. If it says the app is damaged, run
+          once in Terminal: <code>xattr -dr com.apple.quarantine {{NAME}}.app</code></p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap" id="source">
+    <div class="plank"><h2>Source</h2></div>
+    <p>{{NAME}} is free software under the GNU GPL, version 3. The code is on
+      <a href="{{SOURCE}}">GitHub</a>; so are the bug reports.</p>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>{{NAME}} is an unofficial fan project. It is not affiliated with or endorsed by SEGA or Amusement Vision.
+      Super Monkey Ball is a trademark of its owner. No game content comes with {{NAME}}; the pictures here are of
+      {{NAME}} running from a player's own discs.</p>
+    <p><a href="{{SOURCE}}">Source code</a> (GPLv3). Fonts: Fredoka and Nunito, SIL Open Font License
+      (<a href="fonts/OFL-Fredoka.txt">1</a>, <a href="fonts/OFL-Nunito.txt">2</a>).</p>
+  </div>
+</footer>
+
+<script>
+// the big button downloads for the visitor's system; all three stay listed below
+(function () {
+  var agent = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+  agent = (agent + " " + navigator.userAgent).toLowerCase();
+  var os = /win/.test(agent) ? "windows" : /mac|iphone|ipad/.test(agent) ? "mac"
+         : /linux|x11|cros/.test(agent) && !/android/.test(agent) ? "linux" : "";
+  if (!os) return;
+  var link = document.querySelector('.downloads a[data-os="' + os + '"]');
+  var names = { windows: "Windows", mac: "Mac", linux: "Linux" };
+  var main = document.getElementById("main-download");
+  main.href = link.href;
+  main.textContent = "Download for " + names[os];
+  document.getElementById("main-note").textContent = (os === "mac" ? "Untested on a Mac so far. " : "") +
+    "Free. Bring your own discs. Other systems below.";
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,35 @@
+OpenMKB itself is free software under the GNU General Public License,
+version 3 (LICENSE.txt beside these notes).
+
+OpenMKB is built with these libraries. Each is used under its own license;
+the license texts are in licenses/ beside these notes.
+
+SDL 3, SDL_image, SDL_ttf, SDL_mixer   zlib license        https://libsdl.org
+  built into the Mac app (Linux and Windows keep only what the game uses);
+  SDL_ttf with FreeType (FreeType License), HarfBuzz (MIT), PlutoSVG and
+  PlutoVG (MIT), SDL_image with stb_image (public domain / MIT), SDL_mixer
+  with its decoders (public domain / MIT)
+zstd                                   BSD 3-clause        https://facebook.github.io/zstd
+  (zstd is offered under BSD or GPLv2; OpenMKB uses it under BSD)
+JSON for Modern C++ (nlohmann/json)    MIT                 https://github.com/nlohmann/json
+  Copyright (c) 2013-2022 Niels Lohmann, header only, from Gubsy's copy
+Gubsy, gsexp                           GPLv3               https://github.com/wegfawefgawefg
+  by OpenMKB's author, under the same license as the game; the commit built
+  predates gsexp's LICENSE file, so licenses/ has Gubsy's copy of the GPLv3
+  text for it
+
+Windows only:
+libcurl                                curl license (MIT-style)          https://curl.se
+  built in, with Schannel; Linux and the Mac use the system's
+LLVM libc++ and libunwind              Apache 2.0 with LLVM exception   https://llvm.org
+mingw-w64 runtime                      ZPL / public domain / MIT        https://www.mingw-w64.org
+
+Mac only:
+MoltenVK (libMoltenVK.dylib)           Apache 2.0          https://github.com/KhronosGroup/MoltenVK
+  with SPIRV-Cross and SPIRV-Tools (Apache 2.0) and cereal (BSD 3-clause)
+Vulkan Loader (libvulkan.1.dylib)      Apache 2.0          https://github.com/KhronosGroup/Vulkan-Loader
+
+Linux and Windows use the system's Vulkan loader.
+
+Super Monkey Ball is not part of this download. OpenMKB reads the player's
+own discs, on the player's own computer.

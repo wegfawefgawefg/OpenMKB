@@ -1,0 +1,10 @@
+build*/
+*.spv
+captures/
+/data/
+/cooked/
+/discs/
+/bug-reports/
+.cache/
+.claude/
+__pycache__/

@@ -1,0 +1,8 @@
+#pragma once
+// What is drawn over a Monkey Race, all from the world as it is.
+#include "screens/draw.hpp"
+
+struct World;
+
+// `last` is the world a step before, `alpha` of the way from it
+void draw_race_hud(Canvas& canvas, const World& last, const World& world, int player, float alpha);

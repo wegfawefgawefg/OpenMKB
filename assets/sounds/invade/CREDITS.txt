@@ -1,0 +1,29 @@
+Invasion sounds (docs/features.md "Invasions"), made for OpenMKB by layering CC0 recordings from
+Freesound with sounds synthesised for it (bells, drones, chords, noise, reverb), then mono 16-bit
+48 kHz WAV, loudness-matched with ffmpeg loudnorm. tools/invade_sounds.py builds them.
+All Freesound pieces are CC0 (http://creativecommons.org/publicdomain/zero/1.0/).
+
+invaded.wav   the invasion sting
+              383903 "Reverse Crash Cymbal Projection" by deleted_user_7146007
+                     https://freesound.org/people/deleted_user_7146007/sounds/383903/
+              825791 "LOW BURIED BOOM" by ROHHSADOTCOM
+                     https://freesound.org/people/ROHHSADOTCOM/sounds/825791/
+              519358 "gong -12 sem.wav" by Logicogonist
+                     https://freesound.org/people/Logicogonist/sounds/519358/
+              made for OpenMKB: reversed bell, tritone drone, metal glint, reverb
+phantom.wav   the red smoke, arriving and leaving
+              856169 "Spectral Ghost Whisper Breeze Whoosh" by brktkrgll
+                     https://freesound.org/people/brktkrgll/sounds/856169/
+              181889 "Whosh - Reversed/Reverbed breath" by PrdiChlp
+                     https://freesound.org/people/PrdiChlp/sounds/181889/
+              made for OpenMKB: flickering high shimmer, swept noise breath, low hum, reverb
+you-died.wav  YOU DIED
+              569356 "Church Bell.wav" by MVMTech
+                     https://freesound.org/people/MVMTech/sounds/569356/
+              879271 "Low Gong Hit" by Qvantor
+                     https://freesound.org/people/Qvantor/sounds/879271/
+              made for OpenMKB: sub tolls, minor drone, reverb
+defeated.wav  INVADER DEFEATED
+              271370 "singing bowl strike sound" by inoshirodesign
+                     https://freesound.org/people/inoshirodesign/sounds/271370/
+              made for OpenMKB: swelling brass-like chord, low thump, reverb

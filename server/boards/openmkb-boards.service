@@ -1,0 +1,24 @@
+[Unit]
+Description=OpenMKB scoreboards (beside gubsy-roomd)
+After=network.target
+[Service]
+DynamicUser=yes
+StateDirectory=openmkb-boards
+ExecStart=/usr/bin/python3 /opt/openmkb-boards/server.py --port 8799 --disc1 /opt/openmkb-boards/discs/game1.iso --disc2 /opt/openmkb-boards/discs/game2.rvz --verifiers /opt/openmkb-boards/verifiers --db /var/lib/openmkb-boards/boards.sqlite3
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+LockPersonality=true
+MemoryMax=512M
+TasksMax=64
+[Install]
+WantedBy=multi-user.target

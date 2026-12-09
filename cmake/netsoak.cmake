@@ -1,0 +1,17 @@
+# tools/netsoak: the netcode's soak rig, a host and clients in one process over a fake network. Not
+# built with the game: scripts/build.sh netsoak, then run build/netsoak from the repo's folder.
+file(GLOB netsoak_net_sources CONFIGURE_DEPENDS src/net/*.cpp)
+list(FILTER netsoak_net_sources EXCLUDE REGEX "src/net/socket\\.cpp$")
+file(GLOB netsoak_sources CONFIGURE_DEPENDS tools/netsoak/*.cpp)
+add_executable(netsoak EXCLUDE_FROM_ALL ${netsoak_net_sources} ${netsoak_sources})
+target_include_directories(netsoak PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src" "${CMAKE_CURRENT_SOURCE_DIR}/tools/netsoak")
+target_include_directories(netsoak SYSTEM PRIVATE "${gubsy_SOURCE_DIR}/third_party")
+target_link_libraries(netsoak PRIVATE openmkb_world gubsy::engine libzstd_static)
+if(CURL_FOUND)
+    target_link_libraries(netsoak PRIVATE CURL::libcurl)
+else()
+    target_compile_definitions(netsoak PRIVATE OPENMKB_NO_CURL=1)
+endif()
+if(NOT MSVC)
+    target_compile_options(netsoak PRIVATE -Wall -Wextra)
+endif()
