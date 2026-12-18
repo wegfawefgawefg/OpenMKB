@@ -49,9 +49,13 @@ int roll_level(std::int32_t score) {
 }
 
 // the original's u_play_sound_0 number: its id, and the loudness above the usual in bits 11 to 17
+// bits 11-17 of the original's number are a signed volume on its 100 (0x3B003: 118, 10 quieter; 0x501F: 10
+// louder): kept in the cue's bits 11-15, -16 to 15. decomp: sound.c PlayerAutoSurround
 static void roll_sound(World& world, int player, int param) {
-    const int louder = param >> 11 & 0x7F;
-    add_cue(world, CueKind::sound, player, (louder < 31 ? louder : 31) << 11 | (param & 0x7FF), {});
+    int volume = param >> 11 & 0x7F;
+    volume = volume > 63 ? volume - 128 : volume;
+    volume = volume < -16 ? -16 : volume > 15 ? 15 : volume;
+    add_cue(world, CueKind::sound, player, (volume & 0x1F) << 11 | (param & 0x7FF), {});
 }
 
 // decomp: credits_reset_title_letters, credits_reset_name_letters
@@ -135,7 +139,8 @@ static void hit_letters(World& world, int player, RollPlayer& roll, Bounce& boun
         bounce.at.z = static_cast<float>(line - 1.1 * away.z / len);
         bounce.speed = -speed * away.z / len;
         bounce.vel_x = speed * away.x / len;
-        roll_sound(world, player, 8);
+        // SoundReq(8) is the table's row 8, the ball's bump (id 105): play_hit plays it from hit_speed.
+        // Id 8 is the announcer's GOAL
         roll_sound(world, player, 0x17);
         letter.hits += 1;
         letter.fade = 255;
@@ -268,6 +273,7 @@ static void step_roll(World& world, int player, RollPlayer& roll) {
             continue;
         }
         took = true;
+        roll_sound(world, player, 0x3B003); // each banana's, and once more after them all
         roll.banana_fade[i] = 255;
         if (roll.score % 10 == 0) {
             roll_sound(world, player, 0x501F);
@@ -297,10 +303,10 @@ static void step_roll(World& world, int player, RollPlayer& roll) {
 
     // the sounds along the way
     if (-30.0 <= roll.roll && roll.roll < -29.8) {
-        roll_sound(world, player, 0x8C);
+        roll_sound(world, player, 4); // SoundReq(0x8C): row 140, the announcer's READY
     }
     if (-0.4 <= roll.roll && roll.roll < -0.2) {
-        roll_sound(world, player, 0x8D);
+        roll_sound(world, player, 5); // SoundReq(0x8D): row 141, GO
     }
     if (roll.roll >= 2900.0 && roll.roll < 2900.2) {
         roll_sound(world, player, 8);
@@ -310,7 +316,8 @@ static void step_roll(World& world, int player, RollPlayer& roll) {
     }
     if (roll.goal) {
         const int level = roll_level(roll.score);
-        if (roll.goal_steps == 20) {
+        // 20 <= globalAnimTimer - goalTime < 22: asked on two steps running
+        if (roll.goal_steps == 20 || roll.goal_steps == 21) {
             roll_sound(world, player, level <= 11 ? 0x59 : level <= 22 ? 0x58 : 0x1B);
         }
         if (!roll.skipped && roll.goal_steps == 55) {

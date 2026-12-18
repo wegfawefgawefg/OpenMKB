@@ -199,6 +199,8 @@ static void start_round(World& world, const Stage& stage) {
         if (!fighter.in) {
             continue;
         }
+        // decomp: fight_hud_show_results adds up every round's points
+        fighter.total = static_cast<std::uint16_t>(std::min(fighter.total + std::max(fighter.score, 0), 9999));
         fighter.score = 0;
         fighter.survivor = 0;
         fighter.invincible = 0;

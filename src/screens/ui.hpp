@@ -63,6 +63,14 @@ struct Ui {
     bool tabs = false; // L and R change tabs here, so they don't page the list
     bool value_arrows = true; // Left and Right step a value: its arrows show
     bool icons = false;       // the labels make room for an icon before them
+    // game 2's look: steps since the page came up, for its rows growing in one after another and the
+    // picked one's light; -1 in game 1's
+    float steps = -1;
+    // game 2's look, going back: steps since, the rows fading out over 12. decomp2: sel_ngc_rel_3.c
+    // sprite_menu_basic_tick's B; -1 when not going
+    float leaving = -1;
+    float note = 0; // room under the rows for a line about the picked one (ui_note), set before ui_begin
+    std::string footer = {}; // a page's own line of buttons, in place of Choose and Back
 };
 
 // the plank along the top of a page; as wide as the page's sheet when given
@@ -83,6 +91,8 @@ void draw_scroll_bar(Ui& ui, float top, float height);
 void scroll_list(Ui& ui);
 // after the last row
 void ui_end(Ui& ui);
+// a line about the picked row, in the room Ui::note keeps under the rows
+void ui_note(Ui& ui, const std::string& text);
 // true when taken
 bool ui_row(Ui& ui, const std::string& label, bool usable = true, Icon icon = Icon::none);
 // -1 or 1 when changed
@@ -104,8 +114,8 @@ void draw_words(Canvas& canvas, const std::string& text, float x, float y, Align
 // no wider than `most`
 void draw_words_fit(Canvas& canvas, const std::string& text, float x, float y, Align align, Colour colour,
                     float scale, float most);
-// the wood with a gold edge, any size
-void draw_wood(Canvas& canvas, float x, float y, float width, float height, float alpha = 1);
+// the wood with a gold edge, any size; `add` lights it
+void draw_wood(Canvas& canvas, float x, float y, float width, float height, float alpha = 1, Colour add = {0, 0, 0, 0});
 // a white text box of 24x24 pieces, its middle at x, y
 void draw_text_box(Canvas& canvas, float x, float y, int columns, int rows, float alpha = 1);
 // a colour over a part of the screen, or over all of the window

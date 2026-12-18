@@ -49,6 +49,7 @@ struct PlayingSound {
     float fade = 1, fade_step = 0; // down to nothing once stopped
     int release_ms = 0;            // how long that takes
     bool held = false;             // a loop, kept silent where it is through a pause
+    bool song = false;             // a jingle's side: at its song's level, not an effect's (audio_jingle2)
 };
 
 // a device that came or went, from SDL's own thread
@@ -114,6 +115,13 @@ void audio_update(Audio& audio);
 Voice audio_play(Audio& audio, SoundId id, const SoundArgs& args = {});
 // a recording of our own (48 kHz, mono), not one of a disc's. volume 0-1
 Voice audio_play_sample(Audio& audio, const BankSample& sample, Bus bus, float volume);
+// game 2's party-game jingle for game 1's pair of sounds from `left` (jingles2.cpp)
+void audio_jingle2(Audio& audio, int left);
+void audio_song2_over(Audio& audio, int track); // one of the songs audio_jingle2 has, by its number
+void load_jingles2(GameSounds& sounds);
+// one of the pairs of sounds game 2 plays as a jingle
+bool jingle2_side(int id);
+void audio_stop_jingles2(Audio& audio);
 void audio_stop(Audio& audio, Voice voice);
 void audio_set_level(Audio& audio, Voice voice, float level); // 0-1, on top of what it started at
 void audio_set_pan(Audio& audio, Voice voice, int pan);
@@ -126,11 +134,24 @@ bool audio_music_started(Audio& audio, Game game, int track);
 void audio_hold_loops(Audio& audio, bool hold);
 // the rolling ball: call every step with its speed (0-127, what the pitch and the mix of the three
 // loops follow) and volume (0-127); 0 of either stops it
-void audio_roll(Audio& audio, int player, int speed, int volume, int pan);
+void audio_roll(Audio& audio, int player, int speed, int volume, int pan, Game game);
 
 // fades what is playing out over some seconds, then starts a song (music.hpp); no_track for none.
 // The song already playing is left to play
 void audio_music(Audio& audio, Game game, int track, float fade_seconds);
+// the same, starting the song some seconds in, even the one playing (a music player's seek)
+void audio_music_from(Audio& audio, Game game, int track, double seconds, float fade_seconds);
+// the song heard, once it is the one last asked for and has begun; no_track before
+struct MusicPlace {
+    Game game = Game::one;
+    int track = no_track;
+    double seconds = 0; // into it, counting every time round
+    double length = 0;  // of one play: the opening and what repeats, once
+    double loop_at = 0; // where what repeats starts
+    bool once = false;  // it plays once and is over
+    float meter = 0;    // how loud the music is now, 0-1
+};
+MusicPlace audio_music_place(Audio& audio);
 // the same, crossing over: the song before fades out as this one fades in, and plays on unheard
 void audio_music_cross(Audio& audio, Game game, int track, float fade_seconds);
 // a jingle over the song: it crosses over at once and the song goes on under it at `under` (0-1).

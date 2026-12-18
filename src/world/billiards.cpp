@@ -14,7 +14,7 @@
 #include <cstring>
 
 static constexpr int shot_end_steps = 60;
-static constexpr int foul_steps = 150;
+static constexpr int foul_steps = 120; // decomp: bil_foul, no A
 static constexpr int rack_won_steps = 240;
 static constexpr int rack_end_steps = 60 * 8;
 static constexpr int results_steps = 60 * 40;
@@ -137,8 +137,8 @@ static void read_events(World& world, const TableEvents& events) {
             break;
         case TableHit::pocket: {
             billiards.balls_down += 1;
-            add_billiards_cue(world, BilliardsCue::pocket, billiards.up, e.ball);
             if (is_cue_ball(billiards, e.ball)) {
+                add_billiards_cue(world, BilliardsCue::pocket, billiards.up, e.ball);
                 const int owner = owner_of(billiards, e.ball);
                 add_billiards_cue(world, BilliardsCue::scratch, owner);
                 Shooter& shooter = billiards.shooters[owner];
@@ -148,6 +148,7 @@ static void read_events(World& world, const TableEvents& events) {
                 break;
             }
             if (billiards.together) {
+                add_billiards_cue(world, BilliardsCue::pocket, billiards.up, e.ball);
                 if (ball.credit > 0) {
                     Shooter& shooter = billiards.shooters[ball.credit - 1];
                     shooter.points = static_cast<std::int16_t>(shooter.points + (e.ball == key_ball(billiards) ? 2 : 1));
@@ -157,18 +158,23 @@ static void read_events(World& world, const TableEvents& events) {
             }
             billiards.shooters[billiards.up].pocketed += 1;
             count_pocket2(world, e.ball, e.pos);
-            // trick shots, with the 9 and the cue ball still up and the right ball hit first
-            if (billiards.balls[key_ball(billiards)].state == 1 && billiards.first_hit == billiards.target &&
-                billiards.balls[0].state == 1 && billiards.shot_count > 0) {
+            // trick shots, with the 9 and the cue ball still up and the right ball hit first; else the
+            // announcer calls the ball (pocket_called). decomp: bil_physics_step's pocket
+            const bool clean = (billiards.balls[key_ball(billiards)].state == 1 || e.ball == key_ball(billiards)) &&
+                               billiards.first_hit == billiards.target && billiards.balls[0].state == 1;
+            int trick = 0;
+            if (clean && billiards.balls[key_ball(billiards)].state == 1 && billiards.shot_count > 0) {
                 const bool touched = e.touched_by > 0;
-                const int trick = e.ball != billiards.target && !touched   ? 2
-                                  : e.ball == billiards.target && touched  ? 4
-                                  : e.ball != billiards.target && touched ? 1
-                                                                          : 0;
-                if (trick != 0) {
-                    billiards.tricks = static_cast<std::uint8_t>(billiards.tricks | trick);
-                    add_billiards_cue(world, BilliardsCue::trick, billiards.up, trick);
-                }
+                trick = e.ball != billiards.target && !touched   ? 2
+                        : e.ball == billiards.target && touched  ? 4
+                        : e.ball != billiards.target && touched ? 1
+                                                                : 0;
+            }
+            add_billiards_cue(world, BilliardsCue::pocket, billiards.up,
+                              e.ball | (clean && trick == 0 ? pocket_called : 0));
+            if (trick != 0) {
+                billiards.tricks = static_cast<std::uint8_t>(billiards.tricks | trick);
+                add_billiards_cue(world, BilliardsCue::trick, billiards.up, trick);
             }
             break;
         }
@@ -271,6 +277,7 @@ static void end_shot(World& world) {
     billiards.shot_count += 1;
     for (Shooter& shooter : billiards.shooters) {
         shooter.power_shot = 0;
+        shooter.shot = 0; // else the last shooter's stroke fires again with the next one's (fire_shots)
         shooter.state = CueState::waiting;
     }
     const bool nine_down = billiards.balls[key_ball(billiards)].state != 1;
@@ -368,8 +375,10 @@ static void fire_shots(World& world) {
         const int cue = cue_ball_of(billiards, i);
         shoot_cue_ball(billiards.balls[cue], shooter.aim, shooter.power, shooter.power_shot != 0, shooter.spin_x,
                        shooter.spin_y);
+        // decomp: bil_aim (0x84 under sqrt(0.0430595), 0x85 under 0.27502677, else 0x82; the power shot's voice)
         add_billiards_cue(world, BilliardsCue::shot, i,
-                          shooter.power < 0.2075f ? 0 : shooter.power < 0.52f ? 1 : 2);
+                          (shooter.power < 0.20750782f ? 0 : shooter.power < 0.27502677f ? 1 : 2) |
+                              (shooter.power_shot != 0 ? shot_powered : 0));
     }
     // the camera looks along the shot from round the table. decomp: bil_aim
     const Shooter& up = billiards.shooters[billiards.up];
@@ -575,7 +584,7 @@ void step_billiards(World& world, GameData& data) {
         }
         break;
     case PoolPhase::foul:
-        if (billiards.steps > foul_steps || (a && billiards.steps > skip_steps)) {
+        if (billiards.steps > foul_steps) {
             next_up(world, false);
         }
         break;

@@ -22,12 +22,14 @@ static void play_jingle(Audio& audio, int left, int right, Game game = Game::one
 // game 2's bands are 750, 400 (and 200 for the monkey), 10, on the spot's points before the
 // multiplier. decomp2: pilot2_ball_score, pilot2_ball_cheer
 static void play_end2(Audio& audio, const Flier& flier, int t, const SoundArgs& args) {
-    const int points = flier.points;
-    if (flier.sunk || flier.state == FlierState::missed) {
-        if (t == (flier.sunk ? 1 : 30)) {
+    // game 2 has no miss: a ball that stops on the ground anywhere is scored, 0 off the targets
+    // (decomp2: pilot2_ball_touchdown, _settle, _stopped, _score)
+    const int points = flier.state == FlierState::missed ? 0 : flier.points;
+    if (flier.sunk) {
+        if (t == 1) {
             play_jingle(audio, 0x16A, 0x16B, Game::two);
-        } else if (t == (flier.sunk ? 80 : 120)) {
-            audio_play(audio, flier.sunk ? sound_fall_out : sound2(0x1AF));
+        } else if (t == 80) {
+            audio_play(audio, sound_fall_out);
         }
         return;
     }
@@ -219,13 +221,29 @@ static void play_end(Audio& audio, const World& world, int player) {
     args.player = player;
     args.monkey = world.players[player].monkey;
     const bool two = world.target.game == Game::two;
-    const int quiet = two ? (flier.points >= 750 ? 510 : flier.points >= 400 ? 270 : 240) // decomp2: pilot2_ball_cheer's jingles
-                          : (points >= 300 ? 510 : points >= 100 ? 270 : 240);
-    // game 1 takes it to 0 and back over 60 steps each (u_play_music(0, 8), (100, 8): musicLevelTimer 60)
+    // decomp: pilot_score_landing's pilotJingleEnd; a miss comes back at missTimer 240 (pilot_miss); a fall
+    // out stays down till the next turn's ready (pilot_ready)
+    const bool missed = !two && flier.state == FlierState::missed;
+    // game 2: pilot2Unk238 is set as the jingle starts (30 after the score) and counted down from the step
+    // after, so the song comes back 31 + its length after the score: 8.5, 4.5, 4 or 3.5 s (decomp2:
+    // pilot2_ball_cheer, pilot2_music_back); the sea's at least 3 s from the fall (pilot2_sea)
+    const int score2 = flier.state == FlierState::missed ? 0 : flier.points;
+    const int quiet = two ? (flier.sunk ? 181 : 31 + (score2 >= 750 ? 510 : score2 >= 400 ? 270 : score2 >= 10 ? 240 : 210))
+                    : flier.sunk ? -1
+                    : missed     ? 240
+                                 : (points >= 300 ? 510 : points >= 100 ? 270 : points >= 10 ? 240 : 210);
+    // game 1 takes it to 0 and back over 60 steps each (u_play_music(0, 8), (100, 8): musicLevelTimer 60),
+    // a miss at its jingle (missTimer 30)
     // game 2 takes its song to 30 at once and back over 60 steps when the jingle's time is up
-    // (g_maybe_smth_with_music(60, 30), pilot2_music_back)
-    if (t == 1) {
-        audio_music_duck(audio, two ? 0.3f : 0.0f, two ? 0.0f : 1.0f);
+    // (g_maybe_smth_with_music(60, 30), pilot2_music_back); a fall in the sea to 50 with more than one
+    // player (pilot2_sea: modeCtrl.unk30)
+    if (t == (missed ? 30 : 1)) {
+        int fliers = 0;
+        for (const Flier& each : world.target.fliers) {
+            fliers += each.in;
+        }
+        const float level = two && flier.sunk && fliers > 1 ? 0.5f : 0.3f;
+        audio_music_duck(audio, two ? level : 0.0f, two ? 0.0f : 1.0f);
     } else if (t == quiet) {
         audio_music_duck(audio, 1, 1.0f);
     }

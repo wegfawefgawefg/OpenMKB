@@ -42,6 +42,8 @@ void draw_menu_backdrop(Canvas& canvas, const Backdrop& backdrop, float seconds,
                         float zoom = menu_backdrop_zoom);
 // the menus' song, following the backdrop; `title`: the title's
 // `party2`: game 2's party game chosen (party2_chosen), -1 none
+// the title's song, in both looks (game 2's 0x36)
+inline constexpr int title_track2 = 54;
 void play_theme_music(Audio& audio, const Backdrop& backdrop, bool story, bool title = false, int party2 = -1);
 // the game 2 party game whose page is up or whose row was just taken: its place in game 2's list
 // (Race, Fight, Target, Billiards, Bowling, Golf, Boat, Shot, Dogfight, Soccer, Baseball, Tennis), else -1

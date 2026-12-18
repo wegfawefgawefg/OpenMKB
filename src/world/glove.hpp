@@ -4,6 +4,9 @@
 #include "stage/stage.hpp"
 #include "world/world.hpp"
 
+// World::glove_toy, a party rule (Options). A run starts with glove_off, so stage play counts on its order
+enum GloveToy : std::uint8_t { glove_off, glove_everyone, glove_each_picks };
+
 // the leader's option says so, and the player's own pick when everyone picks
 bool has_glove(const World& world, int player);
 // the ball the player's glove is on: their first still rolling, or -1

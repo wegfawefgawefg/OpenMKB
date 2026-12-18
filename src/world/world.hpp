@@ -64,7 +64,7 @@ inline constexpr int fall_replay_steps = 270; // alone with the original fall-ou
 inline constexpr int fall_replay_skip_steps = 61;
 inline constexpr int ball_lost_steps = 120;  // after falling out or running out of time
 inline constexpr int fall_skip_steps = 45;   // A goes on
-inline constexpr int perfect_steps = 210;
+inline constexpr int perfect_steps = 180; // decomp: submode_game_bonus_clear_init (the rise at 150 leaves 30: no cut)
 inline constexpr int one_up_score = 10000; // 100 bananas: as much again as they scored, there being no lives
 inline constexpr int most_falls = 9999;
 inline constexpr int rough_floor_falls = 10; // a floor through after this many: the sad monkey and the continue song
@@ -74,6 +74,7 @@ enum class Screen : std::uint8_t { menu, stage, race, target, golf, bowling, fig
                                    shot, baseball, tennis,
                                    cutscene }; // Story's scenes: each machine plays World::cutscene by itself
 
+// stage-hash: off
 // the menus the leader takes the party through (menu.cpp)
 // Both games' menus are one: the first page, the courses of both and the party games of both are
 // shared; what was picked from them has its own game's pages.
@@ -109,24 +110,49 @@ inline constexpr int menu_start_steps = 120, menu_start_fade_steps = 60;
 inline constexpr int story_fade_steps = 30;
 inline constexpr int story_pick_steps = 60 + story_fade_steps;
 
-// items of MenuPage::first
-enum FirstItem { first_main, first_party_games, first_party, first_monkey, first_settings, first_invade, first_stages,
-                 first_theatre };
+// items of MenuPage::first: the two big ones, then the small ones, the things to play first
+enum FirstItem { first_main, first_party_games, first_party, first_monkey, first_stages, first_invade, first_theatre,
+                 first_music, first_settings, first_items };
 
-// items of MenuPage::main: game 1's courses, then game 2's Story and Challenge courses
+// items of MenuPage::main: game 1's courses, then their Extras; game 2's Story and Challenge courses,
+// then theirs. The originals only offered an Extra after its course was cleared; ours are all here
+// from the start (nothing locked), each under its own course
 enum MainItem {
     main_beginner,
     main_advanced,
     main_expert,
     main_master,
+    main_beginner_extra,
+    main_advanced_extra,
+    main_expert_extra,
     main_story,
     main_beginner2,
     main_advanced2,
     main_expert2,
     main_master2,
+    main_beginner2_extra,
+    main_advanced2_extra,
+    main_expert2_extra,
+    main_master2_extra,
     main_items
 };
 inline constexpr int main_first2 = main_story; // the first of game 2's
+// the grid's four rows: game 1's courses, their Extras, game 2's courses, theirs
+inline constexpr int main_row_first[5] = {main_beginner, main_beginner_extra, main_story, main_beginner2_extra,
+                                          main_items};
+inline int main_row(int item) {
+    return item < main_beginner_extra ? 0 : item < main_story ? 1 : item < main_beginner2_extra ? 2 : 3;
+}
+// its column in half pitches of game 2's five: game 1's sit between game 2's, an Extra under its course
+inline int main_column(int item) {
+    const int at = item - main_row_first[main_row(item)];
+    switch (main_row(item)) {
+    case 0:
+    case 1: return 2 * at + 1;
+    case 2: return 2 * at;
+    default: return 2 * at + 2;
+    }
+}
 
 // items of MenuPage::party_games: game 1's six, then game 2's twelve. A new one is an item here, in
 // menu_ready and take_item (world/menu.cpp), and a name and picture in screens/menus_party.cpp
@@ -162,6 +188,7 @@ struct Menu {
     std::uint8_t back;         // it was come back to
     std::uint8_t held_way;     // which way is held: 0 none, 1 up, 2 down, 3 left, 4 right
 };
+// stage-hash: on
 
 struct Random {
     std::uint32_t state;
@@ -407,6 +434,10 @@ struct Cue {
     Vec3 pos;
 };
 
+// stage-hash: off
+// a CueKind::sound's value in the ending and game 2's staff roll: a row of the table (the originals'
+// SoundReq), not an id (u_play_sound_0)
+inline constexpr int cue_sound_row = 0x8000;
 // Story's running tally as the party plays it, from a new story to its name entry. decomp2: the story
 // file's score, bananas and play time (scen_mode.c g_get_storymode_playtime_frames)
 struct StoryTally {
@@ -423,6 +454,7 @@ struct PlayPoints {
     std::uint8_t goals; // goals in a row without a retry (the bonus)
     std::uint8_t pad[3];
 };
+// stage-hash: on
 
 struct World {
     std::uint32_t tick;
@@ -436,22 +468,24 @@ struct World {
     StagePhase phase;
     std::uint16_t started_stage; // the one being played, 0 for none yet
     std::uint16_t ready_steps;   // left of ready
+    // stage-hash: off
     Menu menu;
+    // stage-hash: on
     std::uint8_t bumping; // balls bump into each other: the leader's to say
     std::uint8_t turns;   // party games: one after the other, not all at once. The leader's to say
     std::uint8_t target_length; // Monkey Target's rounds: 0 to 2 for 5, 10, 15
     std::uint8_t story_world; // whose stages its menu shows
     std::uint8_t golf_course; // Monkey Golf's holes: 0 all, 1 the first nine, 2 the last
-    std::uint8_t glove_toy;   // the boxing glove on the courses: a GloveToy (options.hpp)
+    std::uint8_t glove_toy;   // the boxing glove on the courses: a GloveToy (glove.hpp)
     FallOut party_fall_out;   // with others, everyone's in Original and Race: the leader's to say
     std::uint8_t golf_match; // Monkey Golf 2: match play with two players (the leader's)
     RaceRules race_rules;
     std::int32_t stage_time;     // in steps: where the groups' motion is
     std::int32_t clock;          // steps left
     StageEnd end;
-    std::uint8_t pad_end;
+    std::uint8_t story_watch; // 1: the scene playing was asked for on Story's board, which comes back after it
     std::uint16_t end_steps;  // since `end` changed
-    std::uint16_t end_skip;   // the extra intro: end_steps when it was skipped, 0 if not
+    std::uint16_t end_skip;   // end_steps when the leader's A cut this end short (the Extra intro, the results), 0 if not
     std::uint16_t replay_steps; // the goal replay's length, from the floor's first goal; 0 for none yet
     std::uint32_t starts;     // how many times a stage has been started
     std::uint16_t bananas_left; // on the stage
@@ -462,8 +496,10 @@ struct World {
     std::array<std::uint8_t, 100> story_order; // each world's stages in the order beaten, ten a world
     Reached reached;
     std::array<PlayerScore, max_players> scores;
+    // stage-hash: off
     StoryTally story_tally;
     PlayPoints play_points;
+    // stage-hash: on
     std::array<std::uint32_t, max_bananas / 32> bananas_taken; // a bit each, through the groups
     std::array<Jamabar, max_jamabars> jamabars;                // through the groups
     std::array<GroupPose, max_groups> groups;
@@ -475,6 +511,9 @@ struct World {
     Target target;
     Rush rush;
     Golf golf;
+    // Golf's hole-in-one replay, its second pass: the cup's and behind the ball's quarters (the stage's
+    // circle is the view's: it goes by the stage's models). decomp: cameraInfo[1], cameraInfo[3]
+    std::array<PlayCamera, 2> golf_cameras;
     Bowling bowling;
     std::uint8_t bowling_challenge; // the menu's: the ten patterns, not ten frames
     std::uint8_t bowling_special;   // game 2's SPECIAL MODE: 0 off, else its level + 1 (the leader's)
@@ -482,14 +521,19 @@ struct World {
     std::uint8_t cutscene; // Screen::cutscene's: one of author.c's table, Story's or an ending (course2.hpp)
     FightRules fight_rules;
     Fight fight;
+    // stage-hash: off
     BilliardsRules billiards_rules;
     Billiards billiards;
+    // stage-hash: on
     std::uint8_t allow_invasions; // strangers may invade: the leader's to say
     std::uint8_t bot_invaders;    // how often the world sends its own: 0 to 3, Off to Often; the leader's to say
     std::uint8_t cutscenes_off; // the leader's Enhancements row "Cutscenes" Off: every scene and ending skipped
+    // stage-hash: off
     std::uint8_t theatre;       // the theatre is watching game 1's: 0 no, 1 an ending, 2 the staff roll, 3 game 2's staff roll (theatre.cpp)
+    // stage-hash: on
     Invasion invasion;
     std::array<Glove, max_players> gloves; // the courses' boxing gloves (glove.cpp)
+    // stage-hash: off
     DogfightRules dogfight_rules;
     Dogfight dogfight;
     SoccerRules soccer_rules;
@@ -508,6 +552,8 @@ struct World {
     StaffRoll roll;  // game 1's, between them (StageEnd::staff_roll)
     StaffRoll2 roll2; // game 2's (StageEnd::staff_roll2)
     NameEntry2 names2; // game 2's (StageEnd::name_entry2)
+    PartyRanking1 ranking1; // game 1's party ranking (name_entry1_party.cpp)
+    // stage-hash: on
 };
 
 #if defined(__GNUC__)

@@ -16,7 +16,7 @@ struct Session;
 struct HostOptions;
 
 // changes whenever two builds can't play together (the packets, or what is in the World)
-inline constexpr int net_wire_version = 96;
+inline constexpr int net_wire_version = 114;
 inline constexpr const char* room_service_default = "https://45.77.123.14";
 // the room service keeps our rooms apart from every other game's by this
 inline constexpr const char* room_protocol = "openmkb-1";

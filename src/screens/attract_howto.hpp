@@ -39,6 +39,7 @@ struct AttractHowto {
     int face_mood = 0;   // emotion: which faces and how they swing (game 2's, from the ape's state)
     int face_was = 0;    // unk4: the mood before
     bool map_zoom = false; // the script's INFOCMD_MINIMAP_SIZE this step
+    bool skipped = false;  // Start: no more words or faces (courseFlags bit 13)
     std::unique_ptr<World> world; // what the view draws
 };
 
@@ -46,6 +47,8 @@ struct AttractHowto {
 // its own stick, script and lines)
 bool start_attract_howto(AttractHowto& howto, GameData& data, Game game);
 // one step, before the view's; false once it's over. decomp: submode_adv_info_main_func
+// Start: its boxes and faces go, and no more come. decomp: adv_skip_to_title's textbox 1-3 fades, tag 17
+void close_attract_howto(AttractHowto& howto);
 bool step_attract_howto(AttractHowto& howto, GameData& data, View& view, ScreenFade& fade);
 // the pad over the stage and the words, between steps
 void draw_attract_howto(Canvas& canvas, const AttractHowto& howto, const StageThings& things);

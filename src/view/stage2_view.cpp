@@ -218,6 +218,13 @@ std::uint32_t background_clock(const Stage2View& view, const World& world) {
 void step_stage2_theme(Stage2View& view, const Stage& stage, const World& world, const Stage2Eyes& eyes,
                        bool shared) {
     const std::uint32_t clock = background_clock(view, world);
+    if (shared) {
+        int eye = 0;
+        while (eye < stage2_viewers - 1 && !eyes.seen[eye]) {
+            eye += 1;
+        }
+        step_wormholes(view.wormholes, stage, world, eyes.seen[eye], eyes.cameras[eye]);
+    }
     if (sea_world(view.theme) && shared) {
         step_sea(view.sea, stage, world, clock, eyes);
     }
@@ -318,17 +325,14 @@ static void draw_switch(const Stage2View& view, const StageSwitch& one, const Sw
     draw.add = {glow, 0.8f * glow, 0.8f * glow, 0};
 }
 
-// see-through where it would be in the way. decomp2: g_draw_wormhole_models
+// faded near the camera. decomp2: g_draw_wormhole_models
 static void draw_wormhole(const Stage2View& view, const StageWormhole& wormhole, const Mtx& group,
                           Scene& scene) {
     if (view.wormhole.id < 0) {
         return;
     }
     const Mtx place = multiply(group, placed(wormhole.pos, wormhole.rot));
-    const Vec3 seen =
-        transform_point(scene.camera, transform_point(place, view.wormhole.centre));
-    const float clear = (length(seen) - view.wormhole.radius) / 2.5f;
-    const float alpha = clear <= 0 ? 0.2f : std::min(0.2f + 0.8f * clear, 1.0f);
+    const float alpha = near_camera_alpha(scene.camera, place, view.wormhole);
     add_lit(scene, view.wormhole.id, place, alpha < 1 ? Sort::all : Sort::none).colour.a = alpha;
 }
 
@@ -361,17 +365,11 @@ static void draw_group(const Stage2View& view, const AnimGroup& group, const Mtx
     }
 }
 
-// two stages have models the original draws by hand. decomp2: g_handle_hardcoded_special_case_stages
+// stage 340's box the original draws by hand (348's shells: draw_stage348_shells). decomp2: g_handle_hardcoded_special_case_stages
 static void draw_special(const Stage2View& view, int stage, const Mtx& place, int group,
                          Scene& scene) {
     if (view.first < 0) {
         return;
-    }
-    // see-through shells
-    if (stage == 348 && group == 1) {
-        for (int i = 3; i <= 7; ++i) {
-            add_lit(scene, view.first + i, place, Sort::all);
-        }
     }
     // the sides of a box, seen only from outside
     if (stage == 340 && group == 2) {
@@ -394,22 +392,49 @@ static void draw_special(const Stage2View& view, int stage, const Mtx& place, in
     }
 }
 
-// decomp2: animate_stage_fog
-static void set_fog(const Stage& stage, float seconds, Scene& scene) {
+// the stage's light, white, shining back along its keyframes' way. decomp2: animate_stage_light
+static void move_stage_light(const Stage& stage, float steps, Light& light) {
+    if (stage.light_x.empty() && stage.light_y.empty() && stage.light_z.empty()) {
+        return;
+    }
+    const float start = 60.0f * static_cast<float>(stage.loop_start);
+    const float loop = 60.0f * static_cast<float>(stage.loop_end) - start;
+    float seconds = steps; // without a loop the keys are read at the step count, as the original does
+    if (loop > 0) {
+        steps -= loop * static_cast<float>(static_cast<int>((steps - start) / loop));
+        seconds = (steps + start) / 60;
+    }
+    const auto at = [seconds](const std::vector<Keyframe>& keys) {
+        return keys.empty() ? 0.0f : interpolate(keys, seconds);
+    };
+    const Vec3 way = {at(stage.light_x), at(stage.light_y), at(stage.light_z)};
+    const float size = std::sqrt(sum_of_squares(way));
+    if (size <= 0) {
+        return;
+    }
+    light.direction = way * (-1 / size);
+    light.colour = {1, 1, 1, 1};
+}
+
+// decomp2: animate_stage_fog, on the groups' clock (steps). Without a loop the keys are read at the
+// step count itself, as the original does
+static void set_fog(const Stage& stage, float steps, Scene& scene) {
     const StageFog& fog = stage.fog;
     if (!fog.on || fog.kind < 2 || fog.kind == 3 || fog.kind > 7) {
         return;
     }
-    const float loop = static_cast<float>(stage.loop_end - stage.loop_start);
+    const float start = 60.0f * static_cast<float>(stage.loop_start);
+    const float loop = 60.0f * static_cast<float>(stage.loop_end) - start;
+    float t = steps;
     if (loop > 0) {
-        seconds -= loop * std::floor(seconds / loop);
-        seconds += static_cast<float>(stage.loop_start);
+        t -= loop * static_cast<float>(static_cast<int>((t - start) / loop));
+        t = (t + start) / 60;
     }
-    follow(fog.start, seconds, scene.fog.start);
-    follow(fog.end, seconds, scene.fog.end);
-    follow(fog.red, seconds, scene.fog.colour.r);
-    follow(fog.green, seconds, scene.fog.colour.g);
-    follow(fog.blue, seconds, scene.fog.colour.b);
+    follow(fog.start, t, scene.fog.start);
+    follow(fog.end, t, scene.fog.end);
+    follow(fog.red, t, scene.fog.colour.r);
+    follow(fog.green, t, scene.fog.colour.g);
+    follow(fog.blue, t, scene.fog.colour.b);
     scene.fog.kind = static_cast<FogKind>(fog.kind);
     scene.fog.on = scene.fog.end > scene.fog.start;
     if (scene.fog.on) {
@@ -422,6 +447,9 @@ std::size_t draw_stage2(const Stage2View& view, const Stage& stage, const World&
     scene.clear_colour = view.base.sky;
     scene.ambient = view.base.ambient;
     scene.lights = view.base.lights;
+    if (!scene.lights.empty()) {
+        move_stage_light(stage, static_cast<float>(world.stage_time) + part, scene.lights.front());
+    }
     // the background's own light group (6 and 7 in the original), its ambient where it has its own
     Colour background_ambient = scene.ambient;
     bool own_ambient = false;
@@ -440,7 +468,7 @@ std::size_t draw_stage2(const Stage2View& view, const Stage& stage, const World&
         own_ambient = true;
     }
     const float stage_seconds = (static_cast<float>(world.tick) + part) / 60;
-    set_fog(stage, stage_seconds, scene);
+    set_fog(stage, static_cast<float>(world.stage_time) + part, scene);
     const float seconds = (static_cast<float>(background_clock(view, world)) + part) / 60;
     const std::size_t background_from = scene.models.size();
     draw_background(view, stage, untilt, seconds, part, scene);

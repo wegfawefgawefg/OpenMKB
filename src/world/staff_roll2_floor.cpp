@@ -199,7 +199,7 @@ static Roll2Letter* free_letter(Roll2Player& roll) {
 // decomp2: fn_2_189B0
 static void hit_letter(World& world, int player, Roll2Player& roll) {
     if (roll.power == 0 && roll.hit_sound == 0) {
-        roll2_sound(world, player, 8);
+        roll2_row(world, player, 8); // SoundReq: row 8, the ball's bump (id 105)
         roll.hit_sound = 5;
     }
     if (roll.power == 0 && roll.voice == 0) {
@@ -210,7 +210,7 @@ static void hit_letter(World& world, int player, Roll2Player& roll) {
         roll.score--;
     }
     if (roll.power != 0 && roll.hit_sound == 0) {
-        roll2_sound(world, player, 8);
+        roll2_row(world, player, 8); // SoundReq: row 8, the ball's bump (id 105)
         roll.hit_sound = 5;
     }
     roll.letter_hits++;
@@ -401,7 +401,7 @@ static void power_up(World& world, int player, Roll2Player& roll) {
     roll.ring_on = static_cast<std::uint8_t>(t > 1 ? !roll.ring_on : 0);
     roll.sparkles_on = t > 1 ? 1 : 0;
     if (t == 15) {
-        roll2_sound(world, player, 0x1F);
+        roll2_row(world, player, 0x1F); // SoundReq: row 31, BALL_SEPCM_13 (no id of its own)
     }
 }
 
@@ -413,7 +413,7 @@ void take_pickups2(World& world, int player, Roll2Player& roll) {
             if (roll.scroll > 5.0 && touches(roll, item.pos, 1.3f)) {
                 if (item.type == 0) {
                     if (roll.power == 0) {
-                        roll2_sound(world, player, 0x1F);
+                        roll2_row(world, player, 0x1F); // SoundReq: row 31, BALL_SEPCM_13 (no id of its own)
                     }
                     roll.power += 360;
                     roll.stars++;

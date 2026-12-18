@@ -3,6 +3,7 @@
 #include "math/mtx.hpp"
 #include "view/draw.hpp"
 #include "view/stage_view.hpp"
+#include "stage/stage.hpp"
 
 static constexpr float water_y = -3; // the camera and the models are on one side of it or the other
 
@@ -96,6 +97,25 @@ void draw_boat_podiums(const StageView& stage, const World& world, int player, S
         const ModelId id = find_model(stage, name).id;
         if (id >= 0) {
             add_model(scene, id, identity(), Sort::none).light_mask = 1; // the stage's light
+        }
+    }
+}
+
+// decomp2: fn_14_58A0, fn_14_5BF8(8): the reflection's stage is group 8 alone, lifted as the view's own
+// camera has it
+void draw_boat_reflected_stage(const StageView& view, const Stage& stage, const World& world, const BoatStageCut& cut,
+                               Scene& scene) {
+    for (std::size_t i = 0; i < stage.groups.size() && i < world.groups.size(); ++i) {
+        const AnimGroup& group = stage.groups[i];
+        if (group.id != 8) {
+            continue;
+        }
+        const Mtx place = multiply(translation({0, boat_group_lift(cut, group.id), 0}), world.groups[i].transform);
+        for (const StageModel& model : group.models) {
+            const ModelId id = find_model(view, model.name).id;
+            if (id >= 0 && !(model.flags & 8)) {
+                add_model(scene, id, place, Sort::none).light_mask = 1; // the stage's light
+            }
         }
     }
 }

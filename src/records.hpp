@@ -7,6 +7,7 @@
 #include <array>
 #include <string>
 
+struct Disc;
 struct State;
 
 struct RecordRow {
@@ -17,8 +18,20 @@ struct RecordRow {
     int extra = 0; // and where: 0 the course, 1 its Extra, 2 Master
 };
 
+// game 1's party games' tables (mini_ranking.c), by rankModeInfo's modes: name up to 3 letters, monkey the
+// ball. Race: value hundredths, extra the flags, the sixth row the best lap; Target: value the score;
+// Bowling: value the score (Challenge's patterns cleared); Golf: floor and extra the two scores, value both
+struct Party1Records {
+    std::array<std::array<RecordRow, 6>, 6> race;
+    std::array<std::array<RecordRow, 5>, 3> target;
+    std::array<std::array<RecordRow, 5>, 2> bowling;
+    std::array<RecordRow, 5> golf;
+};
+
 struct Records {
     bool loaded = false;
+    Party1Records party1;          // game 1's party games'
+    Party1Records party1_defaults; // the disc's, read at boot (read_party1_defaults)
     std::array<std::array<RecordRow, 5>, 3> shot;  // by course, best first
     std::array<std::array<RecordRow, 5>, 6> race;  // by course, fastest first
     std::array<RecordRow, 6> race_lap;              // by course
@@ -43,6 +56,9 @@ struct Records {
     // World::reached as far as this machine has seen it (reached_places): Practice's floors
     std::array<int, 26> reached{};
 };
+
+// game 1's party tables' defaults, from its program on the disc (decomp: rankJungleCircuit to rankGolf)
+void read_party1_defaults(Records& records, const Disc& disc);
 
 // game 1's table for a course: 0 Beginner, 1 Advanced, 2 Expert and Master
 int course1_table(int course);

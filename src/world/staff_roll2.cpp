@@ -18,8 +18,19 @@ static constexpr Vec3 roll_eye = {0, -2.8f, 10};
 static constexpr Vec3 roll_look = {0, 1.5f, -5.5f};
 static constexpr int intro_steps = 600;
 
+// bits 11-17 of the original's number are a signed volume on its 127 (0x3B003: 118, 10 quieter, 117 of 127;
+// its row 3 has no 0x800 flag that doubles it): kept in the cue's bits 11-14 on our 100, -8 to 7.
+// decomp2: sound.c PlayerAutoSurround, SoundReq's queue unk4
 void roll2_sound(World& world, int player, int param) {
-    add_cue(world, CueKind::sound, player, param & 0x7FF, {});
+    int volume = param >> 11 & 0x7F;
+    volume = volume > 63 ? volume - 128 : volume;
+    volume = (volume * 100 + (volume < 0 ? -63 : 63)) / 127; // to our 100, rounded
+    volume = volume < -8 ? -8 : volume > 7 ? 7 : volume;
+    add_cue(world, CueKind::sound, player, (volume & 0xF) << 11 | (param & 0x7FF), {});
+}
+
+void roll2_row(World& world, int player, int row) {
+    add_cue(world, CueKind::sound, player, (row & 0x7FF) | cue_sound_row, {});
 }
 
 // decomp2: fn_2_15D10: a new roll (also after a restart)

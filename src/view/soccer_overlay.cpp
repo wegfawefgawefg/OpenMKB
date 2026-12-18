@@ -172,6 +172,32 @@ static void light_overlay(Scene& scene) {
     scene.lights.push_back(sun);
 }
 
+// decomp2: futsal_draw, each team's mark over its man: m_fut2's red or blue arrow beside his head, as big
+// on the screen at any distance, pointing the way he faces (the facing's turn on the screen and its
+// lean toward the eye, as u_math_unk14 takes them; its roll dropped)
+static void draw_team_mark(const SoccerOverlay& overlay, const World& world, const SoccerManPose& man, int team,
+                           const Mtx& camera, float tan_y, Scene& over) {
+    const ModelId model = overlay.plate_arrows[static_cast<std::size_t>(team)];
+    if (model < 0) {
+        return;
+    }
+    const Vec3 at = transform_point(camera, {man.pos.x, 0.5f + man.pos.y, man.pos.z});
+    if (at.z > -0.001f) {
+        return;
+    }
+    const Vec3 way = transform_vector(camera, {man.face.cos, 0, -man.face.sin});
+    const Angle turn = arc_tangent(way.y, way.x);
+    const Angle lean = static_cast<Angle>(-arc_tangent(way.z, std::sqrt(way.y * way.y + way.x * way.x)));
+    Mtx place = translation(at);
+    const float size = -0.125f * at.z * tan_y;
+    scale(place, {size, size, size});
+    const float side = world.soccer.state.side[static_cast<std::size_t>(team)] < 0 ? -1.0f : 1.0f;
+    translate(place, {0.8f * -side, 0.5f, 0});
+    rotate_z(place, turn);
+    rotate_y(place, lean);
+    add_flat(over, model, place);
+}
+
 void draw_soccer_arrows(const SoccerOverlay& overlay, const World& world, const SoccerPoses& poses,
                         const Mtx& camera, float fov_y, float aspect, Scene& over) {
     const SoccerStage stage = world.soccer.state.state;
@@ -198,6 +224,22 @@ void draw_soccer_arrows(const SoccerOverlay& overlay, const World& world, const 
         const int man = soccer.man_of[person];
         if (man >= 0 && man < soccer_men) {
             draw_arrow(overlay.arrows[person % 4], poses.men[man].pos, camera, tan_y, edge, over);
+        }
+    }
+    // the teams' marks: not at the penalties
+    if (stage == SoccerStage::pk) {
+        return;
+    }
+    for (int team = 0; team < 2; ++team) {
+        const int man = soccer.state.cursor[team];
+        if (soccer.match.com[team] && man >= 0 && man < soccer_men) {
+            draw_team_mark(overlay, world, poses.men[man], team, camera, tan_y, over);
+        }
+    }
+    for (int person = 0; person < max_players; ++person) {
+        const int man = soccer.man_of[person];
+        if (man >= 0 && man < soccer_men) {
+            draw_team_mark(overlay, world, poses.men[man], man / soccer_side, camera, tan_y, over);
         }
     }
 }

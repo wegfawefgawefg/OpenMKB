@@ -267,28 +267,28 @@ static void cheer(World& world, const EndingActor& actor) {
     switch (actor.monkey * 32 + actor.playing) {
     case 0 * 32 + 14:
         if (frame == 0x16) {
-            ending_sound(world, 0xB3);
+            ending_row(world, 0xB3);
         } else if (frame == 0x44) {
-            ending_sound(world, 0xE8);
+            ending_row(world, 0xE8);
         }
         break;
     case 1 * 32 + 15:
         if (frame == 0xC) {
-            ending_sound(world, 0x105);
+            ending_row(world, 0x105);
         } else if (frame == 0x50 || frame == 0x66) {
-            ending_sound(world, 0x12F);
+            ending_row(world, 0x12F);
         } else if (frame == 0x76) {
             ending_sound(world, 0x1FF);
         }
         break;
     case 1 * 32 + 14:
         if (frame == 0x12) {
-            ending_sound(world, 0xFC);
+            ending_row(world, 0xFC);
         }
         break;
     case 2 * 32 + 14:
         if (frame == 0x24) {
-            ending_sound(world, 0x16B);
+            ending_row(world, 0x16B);
         }
         break;
     default:

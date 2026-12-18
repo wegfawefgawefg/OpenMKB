@@ -1,7 +1,8 @@
 #pragma once
 // The leader's game options: one table for each thing the party plays, its rows in order, only the
 // ones that mean something right now. A party game's options page in the menus and the pause menu's
-// Game options both show these rows, so the two can't drift apart. Names and words: screens/options.cpp.
+// Rules both show these rows, so the two can't drift apart. Names and words: screens/options.cpp.
+#include "world/glove.hpp"
 #include "world/world.hpp"
 
 #include <array>
@@ -78,9 +79,6 @@ struct OptionRows {
     std::array<Option, most_options> rows;
     int count;
 };
-
-// World::glove_toy
-enum GloveToy : std::uint8_t { glove_off, glove_everyone, glove_each_picks };
 
 // what is being played, or picked in the menus
 OptionsFor options_for(const World& world);

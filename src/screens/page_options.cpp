@@ -1,4 +1,4 @@
-// The pause menu's Game options: the rows of what is being played right now (world/options.hpp),
+// The pause menu's Rules: the rows of what is being played right now (world/options.hpp),
 // the leader's to change at any time. Everyone else sees them.
 #include "party.hpp"
 #include "screens/options.hpp"
@@ -9,7 +9,7 @@ void game_options_page(State& state, Ui& ui) {
     const OptionRows list = game_options(state.world, options_for(state.world));
     const bool fight = state.world.screen == Screen::fight;
     ui.icons = true;
-    ui_begin(ui, "Game options", list.count + !leads + fight, 480);
+    ui_begin(ui, "Rules", list.count + !leads + fight, 480);
     for (int i = 0; i < list.count; ++i) {
         const Option option = list.rows[static_cast<std::size_t>(i)];
         const int step = ui_value(ui, option_label(option), option_text(state.world, option), leads, option_icon(option));
@@ -23,13 +23,13 @@ void game_options_page(State& state, Ui& ui) {
         }
     }
     if (fight) {
-        ui_row(ui, "Changes come in next round", false);
+        ui_row(ui, "Changes apply next round", false);
     }
     if (!leads) {
         ui_row(ui, "The leader sets these", false);
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
 }

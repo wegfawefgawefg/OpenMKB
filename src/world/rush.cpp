@@ -30,11 +30,20 @@ void start_rush_course(World& world) {
         player = {};
     }
     world.rush.records = 0;
+    world.rush.scored = CourseMode::original;
 }
 
 void start_rush_stage(World& world) {
     Rush& rush = world.rush;
     rush.mode = is_bonus_stage(world) ? CourseMode::original : rush.next;
+    // Rush's points and Race's floors won never add up together: a new way starts them again
+    if (rush.mode != CourseMode::original && rush.mode != rush.scored) {
+        for (RushPlayer& player : rush.players) {
+            player.points = 0;
+        }
+        rush.records = 0;
+        rush.scored = rush.mode;
+    }
     rush.over_steps = 0;
     rush.skipped = 0;
     rush.own = {};

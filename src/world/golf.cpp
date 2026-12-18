@@ -293,7 +293,7 @@ static void step_power(World& world, int index, bool for_them) {
 }
 
 // the swing's length by how far it should go: decomp golf_ape_reaction
-static int swing_steps(const Golfer& golfer) {
+int swing_steps(const Golfer& golfer) {
     const float reach = golfer.power * club_power(golfer.club + 4);
     return reach < 30 ? 95 : reach < 60 ? 97 : 99;
 }
@@ -398,8 +398,6 @@ static void step_out(World& world, const Stage& stage, int index) {
 }
 
 // the cheers and the tune for how it went. decomp: golf_main, holedTimer
-static constexpr int holed_fly_steps = 90; // of the holed wait, going up and away
-
 static void step_holed(World& world, int index) {
     Golfer& golfer = world.golf.golfers[index];
     const int strokes = golfer.strokes[world.golf.hole];
@@ -421,8 +419,8 @@ static void step_holed(World& world, int index) {
         add_golf_cue(world, GolfCue::holed_tune, index);
     }
     const int hold = gave_up ? gave_up_steps : strokes == 1 ? 510 : strokes == 2 ? 360 : 240;
-    // it bobs over the cup, then flies off up
-    const int fly_at = hold - holed_fly_steps;
+    // it bobs over the cup, then flies off up (a hole in one's and a par's never do in the wait)
+    const int fly_at = holed_fly_at(strokes);
     if (!gave_up && strokes <= 3 && steps < fly_at) {
         float_golf_ball(world, index);
     } else if (!gave_up && strokes <= 3) {
@@ -432,10 +430,16 @@ static void step_holed(World& world, int index) {
         }
         fly_golf_ball(world, index, steps - fly_at);
     }
-    if (steps >= hold) {
-        world.balls[index] = {};
-        go_to(golfer, GolferState::done);
+    if (steps < hold) {
+        return;
     }
+    // decomp: golf_main after_switch: holedOut and one stroke: the replay
+    if (!gave_up && strokes == 1 && golf_replays(world)) {
+        start_golf_replay(world, index);
+        return;
+    }
+    world.balls[index] = {};
+    go_to(golfer, GolferState::done);
 }
 
 // decomp: golf_main, one player's part
@@ -443,12 +447,18 @@ static void step_golfer(World& world, const Stage& stage, int index) {
     Golfer& golfer = world.golf.golfers[index];
     const bool waits = golfer.state == GolferState::aim || golfer.state == GolferState::look ||
                        golfer.state == GolferState::wind_up || golfer.state == GolferState::power;
-    const bool for_them = count_idle_turn(world, index, golfer.in && !golfer.knocked && waits && others_in_party(world, index));
+    const bool replaying = world.golf.replay != 0 && world.golf.replayer == index;
+    const bool for_them = count_idle_turn(world, index, golfer.in && !golfer.knocked && waits && !replaying &&
+                                                            others_in_party(world, index));
     if (!golfer.in) {
         return;
     }
     golfer.state_steps = static_cast<std::uint16_t>(std::min(golfer.state_steps + 1, 0xFFFF));
     golfer.camera_steps = static_cast<std::uint16_t>(std::min(golfer.camera_steps + 1, 0xFFFF));
+    if (replaying) {
+        step_golf_replay(world, stage, index);
+        return;
+    }
     const bool rolls = golfer.state == GolferState::roll || golfer.knocked ||
                        golfer.state == GolferState::ready || golfer.state == GolferState::waiting;
     if (rolls && world.balls[index].used) {
@@ -549,15 +559,16 @@ static void step_golfer(World& world, const Stage& stage, int index) {
     }
 }
 
-// decomp2: golf state 0x2000: one player over 9 holes or in match play (golfSettings) ends without the
-// prize-giving: under par in a scene of its own, over par straight out
+// decomp2: golf state 0x2000; decomp: GOLF_STATE_FINAL_RESULTS (playerCount 1, golfSettings unk0 or unk4):
+// one player over 9 holes or in match play ends without the prize-giving: par or under (game 1's
+// total[0] <= 27, par 3 a hole) in a scene of its own, over par straight out
 static bool alone_short_round(const World& world) {
     const Golf& golf = world.golf;
     int here = 0;
     for (const Player& player : world.players) {
         here += player.here != 0;
     }
-    return golf.game == Game::two && here == 1 && (golf.match || golf.last_hole - golf.first_hole + 1 < golf_holes);
+    return here == 1 && (golf.match || golf.last_hole - golf.first_hole + 1 < golf_holes);
 }
 
 static bool round_under_par(const World& world) {
@@ -576,7 +587,8 @@ static bool round_under_par(const World& world) {
     return false;
 }
 
-// decomp2: golf state 0x40000 at 60: on hole 18's stage, the ball over its start, the monkey cheering
+// decomp2: golf state 0x40000 at 60: on hole 18's stage, the ball over its start, the monkey cheering.
+// decomp: GOLF_STATE_BONUS at resultTimer 60: game 1's ball laid as at a hole's start, then rolling
 static void start_under_par_scene(World& world, const Stage& stage) {
     world.golf.scene = 1;
     for (int i = 0; i < max_players; ++i) {
@@ -588,6 +600,10 @@ static void start_under_par_scene(World& world, const Stage& stage) {
         golfer.yaw = stage.start_rot.y;
         lay_ball(world, stage, i, stage.start);
         Ball& ball = world.balls[static_cast<std::size_t>(i)];
+        if (world.golf.game != Game::two) {
+            go_to(golfer, GolferState::holed);
+            continue;
+        }
         ball.pos.y = static_cast<float>(1.1759990399999998 + stage.start.y);
         ball.prev_pos = ball.pos;
         ball.vel = {0, 0, 0};
@@ -644,6 +660,14 @@ static void step_phase(World& world, const Stage& stage) {
         if (golf.steps == golf_scene_steps) {
             start_under_par_scene(world, stage);
         }
+        // decomp: GOLF_STATE_BONUS: the ball moving (state 26) while resultTimer < 240
+        if (golf.game != Game::two && golf.scene && golf.steps > golf_scene_steps && golf.steps < 240) {
+            for (int i = 0; i < max_players; ++i) {
+                if (world.balls[static_cast<std::size_t>(i)].used) {
+                    roll_golf_ball(world, stage, i);
+                }
+            }
+        }
         if (golf.steps > 2 * golf_scene_steps && anyone_pressed_a(world)) {
             golf.phase = GolfPhase::leaving;
             golf.steps = 0;
@@ -674,9 +698,11 @@ void step_golf(World& world, GameData& data) {
     // leaving stays on the stage it is on
     const int stage_id = golf.phase == GolfPhase::leaving ? world.started_stage : golf_stage(golf.game, golf.hole);
     const Stage* stage = find_stage(data, golf.game, stage_id);
-    // decomp2: golf_load_results_stage: game 2's results are on hole 18's stage, whichever nine
+    // decomp2: golf_load_results_stage, decomp: golf_load_results: the results are on hole 18's stage,
+    // whichever nine
+    // decomp: GOLF_STATE_BONUS's load_stage(holeStages[17])
     const bool scene = golf.phase == GolfPhase::under_par && golf.steps >= golf_scene_steps - 1;
-    if (golf.game == Game::two && (golf.phase == GolfPhase::results || scene)) {
+    if (golf.phase == GolfPhase::results || scene) {
         stage = find_stage(data, golf.game, golf_stage(golf.game, golf_holes - 1));
         if (stage && world.started_stage != stage->id) {
             world.started_stage = world.stage = stage->id;
@@ -707,10 +733,11 @@ void step_golf(World& world, GameData& data) {
             step_golfer(world, *stage, i);
         }
     }
-    if (golf.phase == GolfPhase::play && world.bumping) {
+    if (golf.phase == GolfPhase::play && world.bumping && golf.replay == 0) {
         knock_golf_balls(world);
     }
     for (int i = 0; i < max_players; ++i) {
         step_golf_camera(world, *stage, i);
     }
+    step_replay_cameras(world, *stage);
 }

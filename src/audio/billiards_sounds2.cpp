@@ -16,20 +16,7 @@ static SoundArgs voice_of(const World& world, int shooter) {
     return args;
 }
 
-// no one at a pad on the side (or the shooter, all at once) that won the rack
-static bool computer_won(const World& world, int winner) {
-    const Billiards& billiards = world.billiards;
-    for (int i = 0; i < max_players; ++i) {
-        const Shooter& shooter = billiards.shooters[static_cast<std::size_t>(i)];
-        const bool theirs = billiards.together ? i == winner : shooter.team == winner;
-        if (shooter.in && theirs && plays(world.players[i])) {
-            return false;
-        }
-    }
-    return true;
-}
-
-void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool own) {
+void play_billiards_cue2(Audio& audio, BilliardsSounds& sounds, const World& world, const Cue& cue, bool own) {
     const Billiards& billiards = world.billiards;
     const auto what = static_cast<BilliardsCue>(cue.value & 0xFF);
     const int value = cue.value >> 8;
@@ -41,7 +28,9 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
             play2(audio, 0x17B);
         }
         // the shooter's "my go" (bil_update, bil_shot_end, a rack's start)
-        play2(audio, 0x1E, voice_of(world, cue.player));
+        if (turn_called(sounds, world, cue)) {
+            play2(audio, 0x1E, voice_of(world, cue.player));
+        }
         break;
     case BilliardsCue::gauge:
         if (own) {
@@ -69,7 +58,9 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
         }
         break;
     case BilliardsCue::shot:
-        play2(audio, value == 0 ? 0x84 : value == 1 ? 0x85 : 0x82);
+        // and the shooter's grunt 2 on (bil_queue_voice(2, 0x20 or 0x1F))
+        play2(audio, (value & 3) == 0 ? 0x84 : (value & 3) == 1 ? 0x85 : 0x82);
+        queue_billiards_voice(sounds, 2, value & shot_powered ? 0x20 : 0x1F, voice_of(world, cue.player));
         break;
     case BilliardsCue::ball_hit: {
         // by how hard, a step every 0.1 over 0.01
@@ -80,24 +71,23 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
     case BilliardsCue::cushion:
         play2(audio, value > 10 ? 0x72 : 0x73);
         break;
-    case BilliardsCue::pocket:
-        // the drop, then which ball: the cue ball, the rack's last, the target, another
-        play2(audio, 0x80);
-        play2(audio, 0x7F);
-        if (value == 0) {
-            play2(audio, 0x158);
-        } else if (value == key_ball(billiards)) {
-            play2(audio, 0x14D);
-        } else if (value == billiards.target) {
-            play2(audio, 0x14E);
-        } else if (value > 0 && value <= most_numbered) {
-            play2(audio, 0x14F);
+    case BilliardsCue::pocket: {
+        // the announcer on a clean pot (the drop and the crowd come later: pocket_sounds). decomp2:
+        // bil_physics_step's pocket
+        const int ball = value & (pocket_called - 1);
+        if (value & pocket_called) {
+            play2(audio, ball == key_ball(billiards) ? 0x180 : 0x17D + ball % 3);
         }
+        break;
+    }
+    case BilliardsCue::trick:
+        play2(audio, value == 1 ? 0x177 : value == 2 ? 0x176 : 0x17C);
         break;
     case BilliardsCue::foul: {
         // at the shot's end, not as the bad first hit happens: a miss's call, the shooter's groan and the
         // foul jingle. decomp2: bil_update (0x179, 0x1C, fn_1_3061C(0x150, 0x151))
         if (billiards.phase != PoolPhase::foul) {
+            queue_billiards_voice(sounds, 30, 0x179); // the wrong ball first: 30 on (bil_physics_step)
             break;
         }
         if (billiards.first_hit == 0 && billiards.balls[0].state == 1) {
@@ -113,9 +103,18 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
     }
     case BilliardsCue::scratch:
         play2(audio, 0x1D, voice_of(world, cue.player));
+        // decomp2: bil_physics_step (bil_queue_voice(15, 0x179) with no ball or the right one hit first)
+        if (!billiards.together && (billiards.first_hit == 0 || billiards.first_hit == billiards.target)) {
+            queue_billiards_voice(sounds, 15, 0x179);
+        }
         break;
     case BilliardsCue::rack_won: {
-        play2(audio, billiards.shot_count == 1 ? 0x174 : billiards.turn_changed == 0 ? 0x384 : 0x14D);
+        // a break ace or a run out called (bil_shot_end); 0x14D is the key ball's burst after (pocket_sounds)
+        if (billiards.shot_count == 1) {
+            play2(audio, 0x174);
+        } else if (ran_out(billiards)) {
+            play2(audio, 0x384);
+        }
         // the jingle: the win's, or the loss's when the computer took it. decomp2: bil_shot_end
         const bool lost = computer_won(world, cue.value >> 8);
         SoundArgs args;
@@ -125,8 +124,11 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
         play2(audio, lost ? 0x153 : 0x157, args);
         break;
     }
-    case BilliardsCue::results:
-        play2(audio, 0x1E0);
+    case BilliardsCue::rack_end:
+        // the match decided. decomp2: bil_rack_end (timer 1, !show)
+        if (billiards.match_over) {
+            play2(audio, 0x1E0);
+        }
         break;
     case BilliardsCue::lag_won: {
         // the jingle and the winner's shout. decomp2: bil_update states 11, 12
@@ -148,8 +150,7 @@ void play_billiards_cue2(Audio& audio, const World& world, const Cue& cue, bool 
         break;
     }
     case BilliardsCue::nine:
-    case BilliardsCue::trick:
-    case BilliardsCue::rack_end:
+    case BilliardsCue::results:
     case BilliardsCue::call_move:
     case BilliardsCue::count:
         break;

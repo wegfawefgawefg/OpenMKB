@@ -206,7 +206,7 @@ static void add_mirror(const WhaleView& whale, const Stage& stage, const Mtx& un
         Mtx place = multiply(one.foreground ? identity() : untilt, placed(pose.pos, pose.rot));
         scale(place, pose.size);
         ModelDraw& drawn = add_model(mirror, one.model, place, Sort::translucent);
-        drawn.light_mask = water.light_mask;
+        drawn.light_mask = 1; // light group 5, a copy of the stage's (decomp2: load_light_group_uncached(5))
     }
 }
 

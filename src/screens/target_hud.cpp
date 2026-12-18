@@ -69,14 +69,16 @@ static void draw_standings(Canvas& canvas, const World& world) {
     const int lone = lone_flier(world);
     char text[16];
     const float x = 528;
-    float y = 350 + 24 * static_cast<float>(4 - count);
+    // game 1 alone: the round's plate a row lower and no rows under it
+    const bool alone = count == 1 && target.game == Game::one;
+    float y = 350 + 24 * static_cast<float>(4 - count) + (alone ? 24 : 0);
     canvas.anchor = 1;
     draw_bitmap(canvas, target_bitmap(world, bmp_tgt_round_waku), {.x = x, .y = y});
     draw_bitmap(canvas, target_bitmap(world, bmp_tgt_round_moji),
                 {.x = x + 11, .y = y + 2, .add = rgb(0x5C, 0x3B, 0x1B, 0)});
-    std::snprintf(text, sizeof text, "%d", target.round);
+    std::snprintf(text, sizeof text, target.game == Game::two ? "%d" : "%2d", target.round);
     draw_text(canvas, Font::target_round_num, text, {.x = x + 65, .y = y + 2});
-    for (int i = 0; i < max_players; ++i) {
+    for (int i = 0; i < max_players && !alone; ++i) {
         const Flier& flier = target.fliers[i];
         if (!plays(world.players[i])) {
             continue;

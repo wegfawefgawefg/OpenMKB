@@ -10,6 +10,7 @@
 void set_end(World& world, StageEnd end) {
     world.end = end;
     world.end_steps = 0;
+    world.end_skip = 0;
 }
 
 static bool anyone_pressed(const World& world, std::uint16_t buttons) {
@@ -54,6 +55,9 @@ Course extra_course(const CourseRun& run) {
         return Course::none;
     }
 }
+
+// the results' way out. decomp: submode_game_result_menu_func
+static constexpr int results_out_steps = 60;
 
 // decomp: ev_course_main
 void next_floor(World& world) {
@@ -154,7 +158,7 @@ static bool leader_pressed(const World& world, std::uint16_t buttons) {
 }
 
 // the course goes on to an ending, Extra or the results, not a floor
-static bool last_floor(const World& world) {
+bool last_floor(const World& world) {
     const CourseRun& run = world.run;
     if (run.course == Course::none || run.course == Course::story || run.practice != 0) {
         return false;
@@ -163,17 +167,19 @@ static bool last_floor(const World& world) {
 }
 
 // the run again, as the view plays it; the leader's A goes on, but not before the course's end.
-// decomp: submode_game_goal_replay_main_func; decomp2: smd_game_goal_replay_tick (Story: A leaves 15)
+// decomp: submode_game_goal_replay_main_func; decomp2: smd_game_goal_replay_tick (Story: A leaves 15, but
+// not before a world's scene)
 static void step_goal_replay(World& world) {
     const bool story = world.run.course == Course::story;
     const int left = world.replay_steps - world.end_steps;
-    if (world.end_steps >= replay_skip_steps && !last_floor(world) && leader_pressed(world, button_a)) {
+    if (world.end_steps >= replay_skip_steps && !last_floor(world) && !story_stage_ends_world(world) &&
+        leader_pressed(world, button_a)) {
         if (!story) {
             next_floor(world);
             return;
         }
-        if (left > 15) {
-            world.replay_steps = static_cast<std::uint16_t>(world.end_steps + 15);
+        if (left > story_return_steps) {
+            world.replay_steps = static_cast<std::uint16_t>(world.end_steps + story_return_steps);
         }
     }
     if (world.end_steps >= world.replay_steps) {
@@ -284,7 +290,11 @@ void step_stage_end(World& world) {
         step_goal_replay(world);
         break;
     case StageEnd::results:
-        if (world.end_steps >= 60 && anyone_pressed(world, button_a | button_start)) {
+        // A or Start: out to white over 60, then the menus. decomp: submode_game_result_menu_func
+        if (world.end_skip == 0 && world.end_steps >= results_out_steps && anyone_pressed(world, button_a | button_start)) {
+            world.end_skip = world.end_steps;
+        }
+        if (world.end_skip != 0 && world.end_steps >= world.end_skip + results_out_steps) {
             leave_course(world);
         }
         break;

@@ -7,6 +7,7 @@
 #include "world/race_courses.hpp"
 #include "world/course2.hpp"
 #include "world/step.hpp"
+#include "world/story_seed.hpp"
 #include "world/theatre.hpp"
 
 #include <algorithm>
@@ -103,6 +104,9 @@ static void lead_command(World& world, const Command& command) {
     case CommandKind::theatre:
         watch_in_theatre(world, command.what);
         break;
+    case CommandKind::story:
+        take_story_place(world, command.what, command.value);
+        break;
     case CommandKind::play_stage:
         if (world.screen == Screen::menu) {
             play_stage(world, static_cast<Course>(command.what), command.value);
@@ -173,6 +177,7 @@ void step_commands(World& world, const Inputs& inputs) {
         case CommandKind::scene_done:
         case CommandKind::cutscenes:
         case CommandKind::theatre:
+        case CommandKind::story:
         case CommandKind::play_stage:
             if (i == world.leader && player.here) {
                 lead_command(world, command);
@@ -348,7 +353,7 @@ bool world_is_sound(const World& world) {
                  world.game <= Game::two && world.started_game <= Game::two &&
                  world.screen <= Screen::cutscene && world.cutscene < author_cutscenes && world.phase <= StagePhase::play &&
                  world.menu.page < MenuPage::count && world.end <= StageEnd::goal_replay && world.replay_steps <= 300 && name_entry2_is_sound(world.names2) && ending_is_sound(world.ending) && name_entry_is_sound(world.names) && staff_roll_is_sound(world.roll) && staff_roll2_is_sound(world.roll2) &&
-                 world.run.course <= Course::story && world.run.practice <= 1 && world.story_world < 10 &&
+                 world.run.course <= Course::story && world.run.practice <= 1 && world.story_world < 10 && world.story_watch <= 1 &&
                  world.turns <= 1 && world.target_length <= 2 && world.golf_course <= 2 && world.golf_match <= 1 &&
                  world.bowling_challenge <= 1 && world.bowling_special <= 3 && world.bowling_rule <= 2 && world.glove_toy <= glove_each_picks && world.allow_invasions <= 1 && world.cutscenes_off <= 1 && world.theatre <= 3 &&
                  world.party_fall_out <= FallOut::fast &&
@@ -398,6 +403,7 @@ bool world_is_sound(const World& world) {
     }
     const Rush& rush = world.rush;
     sound = sound && rush.next <= CourseMode::race && rush.mode <= CourseMode::race &&
+            rush.scored <= CourseMode::race &&
             rush.picked_course <= static_cast<std::uint8_t>(Course::story);
     const auto fair = [&](std::int32_t value) { return value < most_score && value > -most_score; };
     for (const RushPlayer& player : rush.players) {
@@ -432,5 +438,8 @@ bool world_is_sound(const World& world) {
         sound = sound && golfer.state <= GolferState::done && golfer.camera <= GolfCamera::still &&
                 golfer.club < golf_clubs2 && golfer.lie <= 3;
     }
+    // stage-hash: off
+    sound = sound && party_ranking1_is_sound(world.ranking1);
+    // stage-hash: on
     return sound && fight_is_sound(world) && dogfight_is_sound(world) && soccer_is_sound(world) && floats_are_fair(world);
 }

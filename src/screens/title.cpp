@@ -200,7 +200,7 @@ static void step_title(Title& title) {
 
 // decomp: gamestart_sprite_main, options_sprite_main
 static void draw_choices(State& state, Canvas& canvas, UiList& list) {
-    static const char* const words[3] = {"Game Start", "Options", "Quit"};
+    static const char* const words[3] = {"Game Start", "Settings", "Quit"};
     const UiInput& in = state.ui;
     // game 2's title has no such menu (its PRESS START goes straight to the menus): while its stage
     // is behind, game 1's white box turns into game 2's brown wood, words and all
@@ -261,8 +261,10 @@ static void draw_choices(State& state, Canvas& canvas, UiList& list) {
     if (!taken) {
         return;
     }
-    audio_play(state.audio, sound_accept);
     const int choice = list.cursor;
+    // game 1's GAME START asks submode_adv_start_init_func's 2 (decomp: u_play_sound_1(2)); game 2's took
+    // its 2 at Start
+    audio_play(state.audio, choice == 0 && !state.backdrop.to_two ? sound1(sound_start) : sound_accept);
     if (choice == 0) {
         // decomp2: adv.c submode_adv_start_main: a 32-step fade to black with the music, then the menus
         start_screen_fade(state.fade, FadeKind::out, {0, 0, 0, 1}, 32, true);
@@ -334,12 +336,46 @@ static void draw_press_start(Canvas& canvas, Title& title, float seconds) {
                  .add = press_light(title.press_steps, -5)});
 }
 
+// adv_skip_to_title's sound and song: 0x22 at 20 (u_play_sound_0(0xA022)) and the title's song at once
+// (game 2's u_play_music(0x36, 0); game 1's 3 unless its demo's 2 is playing: ours has the one title song)
+static void title_skip_sounds(State& state, bool two, bool song) {
+    const int id = 0x22;
+    audio_play(state.audio, two ? sound2(id) : sound1(id), {.volume = 20});
+    if (song) {
+        audio_music(state.audio, Game::two, title_track2, 0);
+    }
+}
+
+// Start over the attract loop: the title's banner comes down over it for 30 steps, PRESS START and the
+// rest go, then the title. decomp: adv_skip_to_title(30) (both games)
+static void skip_to_title(State& state, Title& title) {
+    constexpr int skip_steps = 30;
+    TitleAttract& attract = title.attract;
+    title_skip_sounds(state, attract.two, attract.part != AttractPart::demo);
+    if (attract.press != SpeechPhase::none) {
+        attract.press = SpeechPhase::closing;
+        attract.press_steps = 0;
+    }
+    drop_title_letters(title);
+    if (attract.part == AttractPart::demo) {
+        attract.demo.banner = skip_steps; // its own way to the title (attract_demo.cpp)
+        return;
+    }
+    close_title_attract(attract);
+    title.skip = skip_steps;
+}
+
 void title_page(State& state, Canvas& canvas, float seconds) {
     Title& title = state.pages.title;
     if (!title.started) {
         start_title(title);
         // decomp2: adv.c submode_adv_title_reinit_func: in from black over 30
         start_screen_fade(state.fade, FadeKind::in, {0, 0, 0, 1}, 30);
+        // back from the menus or a game: 0x22 at 20 over the usual (u_play_sound_0(0xA022), both games)
+        if (state.pages.attract_soon == AttractPart::none) {
+            const int id = 0x22;
+            audio_play(state.audio, state.backdrop.to_two ? sound2(id) : sound1(id), {.volume = 20});
+        }
         // the boot's logo first
         if (state.pages.attract_soon != AttractPart::none) {
             title.attract.movie_index = std::clamp(state.options.attract - 6, 0, 2); // --attract 6-8
@@ -355,15 +391,29 @@ void title_page(State& state, Canvas& canvas, float seconds) {
     const bool logo = title.attract.part == AttractPart::logo || title.attract.part == AttractPart::first_logo2;
     if (title.attract.part == AttractPart::logo) {
         audio_music(state.audio, Game::one, no_track, 0.5f); // the logo has none
-    } else if (!logo && !attract_world(title.attract) && title.attract.part != AttractPart::movie) {
+    } else if (!logo && !attract_world(title.attract) && title.attract.part != AttractPart::movie &&
+               title.attract.part != AttractPart::replay) { // the replay's world comes in its first step
         play_theme_music(state.audio, state.backdrop, false, true);
     }
     bool start = in.start || in.accept || in.clicked;
     for (title.steps += std::min(seconds, 0.1f) * 60; title.steps >= 1; title.steps -= 1) {
-        // the attract loop, then the title again in from the colour it went out to. decomp: adv.c
+        // the attract loop, then the title again. decomp: adv.c
         if (title.attract.part != AttractPart::none) {
-            // game 1's demo: the banner comes down over its end. decomp: adv_skip_to_title(100)
-            const bool banner = title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0;
+            // the title's banner comes down over the attract: game 1's demo's end, or Start's
+            const bool banner = (title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0) ||
+                                title.skip >= 0;
+            // Start's banner is down: the title, in from black only if a fade was going.
+            // decomp: mode_adv_func's titleSkipTimer, submode_adv_title_init_func
+            if (title.skip >= 0 && --title.skip < 0) {
+                const bool fading = state.fade.kind != FadeKind::none;
+                start_title(title, true);
+                state.view.previous = state.view.current = state.seen; // the replay's world goes
+                if (fading) {
+                    start_screen_fade(state.fade, FadeKind::in, {0, 0, 0, 1}, 30);
+                }
+                start = false;
+                continue;
+            }
             // the how-to's minimap and the replay's (attract_howto.cpp, attract_replay.cpp)
             const World* map_world = attract_world(title.attract);
             if (title.attract.part == AttractPart::howto || (title.attract.part == AttractPart::replay && map_world)) {
@@ -372,11 +422,18 @@ void title_page(State& state, Canvas& canvas, float seconds) {
                 load_minimap(two ? state.view.minimap : state.view.minimap1, state.data.discs[two ? 1 : 0],
                              state.renderer, !two);
             }
+            const bool demo_end = title.attract.part == AttractPart::demo || title.attract.part == AttractPart::demo2 ||
+                                  title.attract.part == AttractPart::movie;
             if (!step_title_attract(title.attract, state.fade, state.audio, start && !banner, state.data,
                                     state.view, state.cutscene)) {
                 start_title(title, banner);
+                // game 2's movie and demo: the title in from black over 30, with adv_skip_to_title(1)'s
+                // sound and song. decomp2: submode_adv_movie_return_func
                 if (!banner) {
-                    start_screen_fade(state.fade, FadeKind::in, {1, 1, 1, 1}, 30);
+                    start_screen_fade(state.fade, FadeKind::in, {0, 0, 0, 1}, 30);
+                    if (demo_end) {
+                        title_skip_sounds(state, true, true);
+                    }
                 }
                 start = false;
                 continue;
@@ -384,27 +441,40 @@ void title_page(State& state, Canvas& canvas, float seconds) {
             if (title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0) {
                 if (!banner) {
                     drop_title_letters(title);
+                    title_skip_sounds(state, false, false); // decomp: adv_skip_to_title(100) at 2602
                 }
+            }
+            if (banner || (title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0)) {
                 step_title(title);
             }
-            // the replay's stage's song and its bananas. decomp: submode_adv_game_ready_init_func
-            // the opening demo's own. decomp: submode_adv_demo_init_func's u_play_music(2, 0)
-            // game 2's demo's from 270 steps in, out over 60 as it goes. decomp2: fn_1_F7FC,
+            // the music. Game 2's demo's from 270 steps in, out over 60 as it goes. decomp2: fn_1_F7FC,
             // adv_demo_tick_function's g_change_music_volume(-1, 60, 0)
             if (title.attract.part == AttractPart::demo2) {
                 const int song = attract_demo2_song(title.attract.demo2);
                 audio_music(state.audio, Game::two, song < 0 ? no_track : song, song < 0 ? 1.0f : 0.0f);
                 title.attract.demo2.song_up = song >= 0 && audio_music_started(state.audio, Game::two, song);
             } else if (const World* replay = attract_world(title.attract)) {
-                static constexpr int demo_song = 2;
-                // game 2's how-to's own. decomp2: submode_adv_info_init_func's u_play_music(0xFFF60007, 0)
-                static constexpr int howto_song2 = 7;
-                const bool howto2 = title.attract.part == AttractPart::howto && title.attract.two;
-                play_stage_sounds(state.audio, *replay, stage_background(state.view),
-                                  title.attract.part == AttractPart::demo ? demo_song : howto2 ? howto_song2 : -1);
+                // game 1's opening demo's own (decomp: submode_adv_demo_init_func's u_play_music(2, 0)); the
+                // how-to's own (game 1's 20 at -10, u_play_music(0xFFF60014, 0); game 2's 7,
+                // u_play_music(0xFFF60007, 0), whose mode 0 has no volume); the replay's stage's (game 1's
+                // at -10, game 2's at 90: g_handle_world_bgm(90)), kept under the rankings and their
+                // replays; none asked once Start's banner is down (the title's).
+                // decomp: submode_adv_info_init_func, submode_adv_game_ready_init_func, submode_adv_ranking_main_func
+                static constexpr int demo_song = 2, howto_song = 20, howto_song2 = 7;
+                const AttractPart part = title.attract.part;
+                const bool two = replay->game == Game::two;
+                const bool keep = title.skip >= 0 || part == AttractPart::ranking ||
+                                  (part == AttractPart::demo && title.attract.demo.banner >= 0);
+                const int song = part == AttractPart::demo ? demo_song
+                                 : part == AttractPart::howto ? (two ? howto_song2 : howto_song)
+                                                              : -1;
+                play_stage_sounds(state.audio, *replay, keep ? -1 : stage_background(state.view), song, true);
+                if (!keep && part != AttractPart::demo && !(two && part == AttractPart::howto)) {
+                    audio_music_duck(state.audio, two ? 0.9f : 245.0f / 255, 0);
+                }
                 title.attract.demo.song_up = audio_music_started(state.audio, Game::one, demo_song);
-                if (title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0) {
-                    play_theme_music(state.audio, state.backdrop, false, true); // decomp: u_play_music(3, 0)
+                if (part == AttractPart::demo && title.attract.demo.banner >= 0) {
+                    play_theme_music(state.audio, state.backdrop, false, true); // ours: the title's song (decomp: the demo's goes on)
                 }
             }
             start = false;
@@ -450,8 +520,8 @@ void title_page(State& state, Canvas& canvas, float seconds) {
                                                                       : shown->game == Game::two;
             draw_minimap_face(canvas, StageHud{}, (two ? state.view.minimap : state.view.minimap1).face);
         }
-        // game 1's demo's end: the banner coming down over it
-        if (title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0) {
+        // game 1's demo's end, or Start's: the banner coming down over it
+        if ((title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0) || title.skip >= 0) {
             const float landed = title.last_landed + (title.landed - title.last_landed) * title.steps;
             draw_name(canvas, title, landed, state.pages.seconds);
             draw_game_logos(canvas, landed);
@@ -461,15 +531,12 @@ void title_page(State& state, Canvas& canvas, float seconds) {
         if (title.attract.part == AttractPart::demo2) {
             draw_press_start(canvas, title, seconds);
         }
-        const bool pressed = (in.start || in.accept || in.clicked) &&
+        const bool pressed = (in.start || in.accept || in.clicked) && title.skip < 0 &&
                              !(title.attract.part == AttractPart::demo && title.attract.demo.banner >= 0);
         if (pressed && leave_title_attract(title.attract, state.fade)) {
             // game 2's movie and demo go out to black first, then the title comes
         } else if (pressed) {
-            start_title(title);
-            state.view.previous = state.view.current = state.seen; // the replay's world goes
-            start_screen_fade(state.fade, FadeKind::in, {0, 0, 0, 1}, 30);
-            audio_play(state.audio, sound_start);
+            skip_to_title(state, title);
         }
         return;
     }
@@ -504,7 +571,9 @@ void title_page(State& state, Canvas& canvas, float seconds) {
     draw_press_start(canvas, title, seconds);
     if (in.start || in.accept || in.clicked) {
         title.choosing = true;
-        audio_play(state.audio, sound_start);
+        // game 1's PRESS START asks 0x162 and opens GAME START / OPTIONS (decomp: submode_adv_title_main_func);
+        // game 2's goes on at once with 2 (decomp2: submode_adv_start_init_func)
+        audio_play(state.audio, state.backdrop.to_two ? sound2(sound_start) : sound1(0x162));
     } else if (in.escape) {
         open_page(state, Page::quit);
     }

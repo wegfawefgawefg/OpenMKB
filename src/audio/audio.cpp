@@ -27,6 +27,7 @@ static void prepare_song(Audio& audio, std::array<MusicReader, 2>& readers) {
     const std::uint32_t asked = music.asked;
     const Game game = music.game;
     const int track = music.track;
+    const double seek = music.seek;
     const int spare = 1 - music.now;
     MusicStream& stream = music.streams[spare];
     if (music.cross && (holds_song(music.streams[music.now], game, track) || holds_song(stream, game, track))) {
@@ -49,8 +50,15 @@ static void prepare_song(Audio& audio, std::array<MusicReader, 2>& readers) {
     int frames = 0;
     MusicReader& reader = readers[static_cast<std::size_t>(spare)];
     const Disc& disc = audio.games[static_cast<std::size_t>(game)].disc;
+    std::uint64_t from = 0;
     if (track != no_track) {
         if (music_open(reader, disc, game, track, error)) {
+            // started part of the way in: short of the end of one play, so something is heard
+            if (seek > 0) {
+                const double most = std::max(0.0, static_cast<double>(reader.length) - reader.file.rate);
+                from = static_cast<std::uint64_t>(std::min(seek * reader.file.rate, most));
+                music_skip(reader, disc, from);
+            }
             frames = music_read(reader, disc, first.data(), worker_frames);
         } else {
             std::fprintf(stderr, "music: %s\n", error.c_str());
@@ -62,6 +70,10 @@ static void prepare_song(Audio& audio, std::array<MusicReader, 2>& readers) {
     stream.written = static_cast<std::uint64_t>(frames);
     stream.ended = frames < worker_frames;
     stream.rate = reader.file.rate;
+    stream.from = from;
+    stream.length = reader.length;
+    stream.loop_at = reader.loop_at;
+    stream.once = reader.once;
     stream.volume = track != no_track ? music_track_volume(game, track) : 0.0f;
     stream.game = game;
     stream.track = frames > 0 ? track : no_track;
@@ -107,6 +119,9 @@ static void run_worker(Audio& audio) {
             continue;
         }
         if (load_sounds(sounds, i == 1, error)) {
+            if (i == 1) {
+                load_jingles2(sounds);
+            }
             sounds.loaded = true;
         } else {
             std::fprintf(stderr, "sounds: %s\n", error.c_str());
@@ -223,6 +238,20 @@ static const SoundRow* find_row(const GameSounds& sounds, int id, int monkey) {
     return nullptr;
 }
 
+// a row by its place; whose voice it is when it is one of the monkeys' (they come in their order)
+static const SoundRow* find_row_at(const GameSounds& sounds, int at, int& monkey) {
+    if (at >= static_cast<int>(sounds.rows.size())) {
+        return nullptr;
+    }
+    const SoundRow& row = sounds.rows[static_cast<std::size_t>(at)];
+    monkey = 0;
+    for (int i = 0; i < at && row.monkey_voice; ++i) {
+        const SoundRow& before = sounds.rows[static_cast<std::size_t>(i)];
+        monkey += before.monkey_voice && before.id == row.id && !before.group ? 1 : 0;
+    }
+    return &row;
+}
+
 static const SoundRow* find_fx_row(const GameSounds& sounds, int fx) {
     for (const SoundRow& row : sounds.rows) {
         if (row.fx == fx && !row.group) {
@@ -262,13 +291,25 @@ Voice audio_play(Audio& audio, SoundId id, const SoundArgs& args) {
     const int number = id & 0xFFF;
     const bool by_fx = id & sound_fx_flag;
     const int series = id >> sound_series_shift & 3;
+    const bool by_row = id & sound_row_flag;
+    int monkey = args.monkey;
     GameSounds& sounds = audio.games[id & sound_game2_flag ? 1 : 0];
     if (!sounds.loaded) {
         return 0;
     }
-    const SoundRow* row =
-        series != 0 ? nullptr : by_fx ? find_fx_row(sounds, number) : find_row(sounds, number, args.monkey);
+    // game 2's rows for a party game's left and right jingle sounds have nothing to play: one song stands
+    // in for the pair (jingles2.cpp). decomp2: fn_1_3061C
+    if ((id & sound_game2_flag) && !by_fx && !by_row && series == 0 && jingle2_side(number)) {
+        audio_jingle2(audio, number);
+        return 0;
+    }
+    const SoundRow* row = series != 0 ? nullptr
+                          : by_fx     ? find_fx_row(sounds, number)
+                          : by_row    ? find_row_at(sounds, number, monkey)
+                                      : find_row(sounds, number, args.monkey);
     if (!row && !by_fx) {
+        audio_log("sound %s%d plays nothing: no row in game %d's table", by_row ? "row " : "", number,
+                  &sounds == &audio.games[0] ? 1 : 2);
         return 0;
     }
     const SoundRow plain{};
@@ -276,6 +317,8 @@ Voice audio_play(Audio& audio, SoundId id, const SoundArgs& args) {
     Bank* bank = nullptr;
     const BankEffect* effect = nullptr;
     if (!find_effect(sounds, by_fx ? number : rules.fx, series, bank, effect)) {
+        audio_log("sound %s%d plays nothing: effect %d has no recording", by_row ? "row " : "", number,
+                  by_fx ? number : rules.fx);
         return 0;
     }
     const int player = std::clamp(args.player, 0, static_cast<int>(audio.held_off.size()) - 1);
@@ -303,7 +346,7 @@ Voice audio_play(Audio& audio, SoundId id, const SoundArgs& args) {
     sound.pitch = args.pitch;
     // Monkey Baseball's and Tennis's start at their effects' own volumes
     int volume = series != 0 ? effect->default_volume + args.volume : 100 + args.volume + rules.volume;
-    if (rules.monkey_voice && args.monkey == 3 && &sounds == &audio.games[0]) {
+    if (rules.monkey_voice && monkey == 3 && &sounds == &audio.games[0]) {
         volume += 20; // GonGon's are quiet
     }
     sound.volume = static_cast<float>(std::clamp(volume, 0, 127) * effect->volume) / (127 * 128);
@@ -325,7 +368,11 @@ Voice audio_play(Audio& audio, SoundId id, const SoundArgs& args) {
     }
     sound.voice = audio.next_voice++;
     *slot = sound;
-    audio_log("sound %d starts%s", row ? rules.id : number, by_fx ? " (by its effect)" : "");
+    if (by_row) {
+        audio_log("sound %d starts (row %d, monkey %d)", rules.id, number, monkey);
+    } else {
+        audio_log("sound %d starts%s", row ? rules.id : number, by_fx ? " (by its effect)" : "");
+    }
     if (rules.hold_off > 0) {
         held_off = now + static_cast<std::uint64_t>(rules.hold_off) * 1'000'000'000 / 60;
     }
@@ -384,8 +431,11 @@ bool audio_music_started(Audio& audio, Game game, int track) {
 }
 
 // decomp: SoundIcsReq
-void audio_roll(Audio& audio, int player, int speed, int volume, int pan) {
-    constexpr SoundId loops[3] = {sound_fx1(248), sound_fx1(273), sound_fx1(274)};
+// (both games' icsVoices rows play effects 248, 273 and 274, each from its own game's bank)
+void audio_roll(Audio& audio, int player, int speed, int volume, int pan, Game game) {
+    const bool two = game == Game::two;
+    const SoundId loops[3] = {two ? sound_fx2(248) : sound_fx1(248), two ? sound_fx2(273) : sound_fx1(273),
+                              two ? sound_fx2(274) : sound_fx1(274)};
     if (player < 0 || player >= static_cast<int>(audio.rolling.size())) {
         return;
     }
@@ -411,19 +461,18 @@ void audio_roll(Audio& audio, int player, int speed, int volume, int pan) {
     }
 }
 
-void audio_music(Audio& audio, Game game, int track, float fade_seconds) {
-    const std::lock_guard<std::mutex> hold(audio.lock);
-    MusicState& music = audio.music;
-    if (track != no_track && (track < 0 || track >= music_track_count(game))) {
-        return;
+// asks for a song, the one heard fading out over some seconds first
+static void ask_song(MusicState& music, Game game, int track, float fade_seconds, double seek) {
+    // all the way down (a fade took the music with it), the song before has stopped: the next comes at once.
+    // decomp: u_play_music's case -3 only fades a song still playing
+    if (music.level < 0.02f) {
+        fade_seconds = 0;
     }
-    if (game == music.game && track == music.track) {
-        return;
-    }
-    audio_log("music %d %d %s, fading the last out over %.2f s", game == Game::one ? 1 : 2, track,
-              song_name(game, track), static_cast<double>(fade_seconds));
+    audio_log("music %d %d %s from %.1f s, fading the last out over %.2f s", game == Game::one ? 1 : 2, track,
+              song_name(game, track), seek, static_cast<double>(fade_seconds));
     music.game = game;
     music.track = track;
+    music.seek = seek;
     music.asked += 1;
     music.cross = false;
     music.under = 0;
@@ -437,6 +486,46 @@ void audio_music(Audio& audio, Game game, int track, float fade_seconds) {
     if (!other.fresh) {
         other.fade_step = std::min(other.fade_step, fade_step);
     }
+}
+
+void audio_music(Audio& audio, Game game, int track, float fade_seconds) {
+    const std::lock_guard<std::mutex> hold(audio.lock);
+    MusicState& music = audio.music;
+    if (track != no_track && (track < 0 || track >= music_track_count(game))) {
+        return;
+    }
+    if (game == music.game && track == music.track) {
+        return;
+    }
+    ask_song(music, game, track, fade_seconds, 0);
+}
+
+void audio_music_from(Audio& audio, Game game, int track, double seconds, float fade_seconds) {
+    const std::lock_guard<std::mutex> hold(audio.lock);
+    if (track < 0 || track >= music_track_count(game)) {
+        return;
+    }
+    ask_song(audio.music, game, track, fade_seconds, std::max(seconds, 0.0));
+}
+
+MusicPlace audio_music_place(Audio& audio) {
+    const std::lock_guard<std::mutex> hold(audio.lock);
+    const MusicState& music = audio.music;
+    const MusicStream& stream = music.streams[music.now];
+    MusicPlace place;
+    place.meter = music.meter;
+    if (!stream.ready || stream.track == no_track || stream.game != music.game || stream.track != music.track ||
+        music.prepared != music.asked) {
+        return place;
+    }
+    const double rate = std::max(stream.rate, 1);
+    place.game = stream.game;
+    place.track = stream.track;
+    place.seconds = (static_cast<double>(stream.from) + stream.at) / rate;
+    place.length = stream.length / rate;
+    place.loop_at = stream.loop_at / rate;
+    place.once = stream.once;
+    return place;
 }
 
 void audio_music_cross(Audio& audio, Game game, int track, float fade_seconds) {
@@ -455,6 +544,7 @@ void audio_music_cross(Audio& audio, Game game, int track, float fade_seconds) {
                   static_cast<double>(fade_seconds));
         music.game = game;
         music.track = track;
+        music.seek = 0;
         music.asked += 1;
         music.duck_target = 1;
         music.duck_step = (1 - music.duck) / std::max(1.0f, std::max(stop_seconds, fade_seconds) * mix_rate);

@@ -16,7 +16,6 @@ static constexpr float edge = 0.8f; // of the half sizes, the furthest out a mar
 static constexpr float low_edge = 0.6f; // and down: above the panels
 static constexpr float ours = 0.12f; // sizes, of the view's half height
 static constexpr float theirs = 0.085f;
-static constexpr int words_step = 60; // of the round's end, when the winners' words come
 
 struct Marker {
     int player;
@@ -30,7 +29,7 @@ struct Marker {
 };
 
 // 0 to 1: how much of a fighter's marker shows
-static float marker_alpha(const World& world, int i, float part) {
+static float marker_alpha(const World& world, int i) {
     const Fight& fight = world.fight;
     const Fighter& fighter = fight.fighters[i];
     if (!fighter.in || world.balls[i].state == BallState::waiting) {
@@ -44,12 +43,8 @@ static float marker_alpha(const World& world, int i, float part) {
     case FightPhase::results:
         return 0;
     case FightPhase::round_end: {
-        // the winners' until their words come
-        if (fighter.rank != 0) {
-            return 0;
-        }
-        const float since = static_cast<float>(fight.steps) + part - words_step;
-        return std::clamp(1 - since / 12, 0.0f, 1.0f);
+        // the winners' stay, crowned, through it (decomp: fight_round_end_init's fight_marker_show)
+        return fighter.rank == 0 ? 1.0f : 0.0f;
     }
     default:
         return 1;
@@ -84,7 +79,7 @@ void draw_fight_markers(const FightView& view, const World& last, const World& w
             if (local != (pass == 0)) {
                 continue;
             }
-            const float alpha = marker_alpha(world, i, part);
+            const float alpha = marker_alpha(world, i);
             if (alpha <= 0 || view.arrows[4] < 0) {
                 continue;
             }

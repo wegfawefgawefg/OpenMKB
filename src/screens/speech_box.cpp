@@ -161,10 +161,10 @@ static void draw_box_parts(Canvas& canvas, const SpeechBox& box) {
     look.x = x + width * 0.5f - 10;
     look.y = box.up ? y - cell : y + rows * cell;
     look.scale_x = wide;
-    look.scale_y = box.up ? -high : high;
+    look.scale_y = high;
     look.colour.a = std::clamp(tail, 0.0f, 1.0f);
     if (!box.plain) {
-        draw_text(canvas, pieces, "\x15", look);
+        draw_text(canvas, pieces, box.up ? "\x10" : "\x15", look); // the up arrow, or the down one
     }
     if (box.phase == SpeechPhase::opening) {
         return;

@@ -69,4 +69,4 @@ void load_bowling_view2(BowlingView& view, SetsAhead& ahead, const Disc& disc2, 
                         Renderer& renderer);
 void draw_bowling2(BowlingView& view, int watched, ModelId stage_first, bool reflected, Scene& scene);
 // the lane's mirrors over it, showing Frame::reflections. decomp2: bowl_stage_draw_mirror
-void draw_bowling2_mirror(const BowlingView& view, int watched, ModelId stage_first, Scene& scene);
+void draw_bowling2_mirror(const BowlingView& view, int watched, ModelId stage_first, TextureId bump, Scene& scene);

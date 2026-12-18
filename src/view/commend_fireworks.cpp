@@ -233,8 +233,9 @@ void step_sparks(CommendFireworks& f) {
 
 void step_commend_fireworks(CommendFireworks& f, const World& world) {
     f.sounds.clear();
-    const bool bowling2 = commend_shown(world) && world.screen == Screen::bowling && world.bowling.game == Game::two;
-    if (!bowling2) {
+    // both games' Bowling (decomp: mini_bowling.c bowl_results, mini_bowling_4.c: the same code)
+    const bool bowling = commend_shown(world) && world.screen == Screen::bowling;
+    if (!bowling) {
         f.on = false;
         return;
     }

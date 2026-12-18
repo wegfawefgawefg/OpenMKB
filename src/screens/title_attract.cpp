@@ -1,7 +1,7 @@
 // The attract loop: after 1200 steps on the title it fades to black, a built-in replay comes in with
 // READY and GO (attract_replay.cpp), and once it's in the goal the three ranking tables come in turn
 // over it and more replays, Beginner, Advanced, Expert, with the logo rolled off by the title bars
-// (Start goes straight back to the title); then the opening demo (attract_demo.cpp), then the
+// (Start: the title's banner comes down over it for 30, then the title); then the opening demo (attract_demo.cpp), then the
 // title; the AV logo scene (attract_logo.cpp) when the disc has no replays. decomp: adv.c submode_adv_title_main_func's timer, submode_adv_game_*,
 // submode_adv_ranking_main_func, ranking_screen.c show_rank_title_logo, rnk_title_sprite_main.
 #include "screens/title_attract.hpp"
@@ -52,7 +52,7 @@ void start_title_attract(TitleAttract& attract, AttractPart part_asked, ScreenFa
     attract.logo_x = attract.last_logo_x = two ? 16 : 8; // decomp2: show_rank_title_logo's 16, 16
     if (part == AttractPart::ranking) {
         attract.replay = std::move(replay); // it plays on under them, PRESS START with it
-        reset_replay_banner2(attract.banner2, attract.shelf2, attract.replay.slot);
+        reset_replay_banner(attract.banner, two ? attract.shelf2 : attract.shelf, attract.replay.slot);
         attract.press = press;
         attract.press_steps = press_steps;
         return;
@@ -97,7 +97,7 @@ void start_title_attract(TitleAttract& attract, AttractPart part_asked, ScreenFa
 }
 
 // what follows each part: game 1's loop is the title, the how-to, the replay and rankings, the
-// opening demo, then the title; the logo comes only when there are no replays. Game 2's: the title,
+// opening demo, then the title; the logo comes only when there are no replays, then the demo. Game 2's: the title,
 // the how-to, the replay and rankings, the AV logo, then a third of its movie or (after the third)
 // its demo, then the title. decomp: adv.c's gameSubmodeRequests; decomp2: adv.c's
 static AttractPart after(AttractPart part, bool two) {
@@ -109,7 +109,7 @@ static AttractPart after(AttractPart part, bool two) {
     case AttractPart::ranking:
         return two ? AttractPart::logo : AttractPart::demo;
     case AttractPart::logo:
-        return two ? AttractPart::movie : AttractPart::none;
+        return two ? AttractPart::movie : AttractPart::demo; // decomp: submode_adv_logo_main_func's SMD_ADV_DEMO_INIT
     default:
         return AttractPart::none;
     }
@@ -135,16 +135,22 @@ static void step_ranking2_part(TitleAttract& attract) {
         open_ranking2(attract.ranking2, 0, true);
         break;
     case 90:
-        close_replay_banner2(attract.banner2);
+        close_replay_banner(attract.banner);
         break;
     case 1620:
-        open_ranking2(attract.ranking2, 1, true);
+        if (!attract.skipped) {
+            open_ranking2(attract.ranking2, 1, true);
+        }
         break;
     case 720:
-        open_ranking2(attract.ranking2, 2, true);
+        if (!attract.skipped) {
+            open_ranking2(attract.ranking2, 2, true);
+        }
         break;
     case 2160:
-        show_replay_banner2(attract.banner2, attract.shelf2, attract.replay.slot);
+        if (!attract.skipped) {
+            show_replay_banner(attract.banner, attract.shelf2, attract.replay.slot);
+        }
         slide_out_ranking2(attract.ranking2);
         break;
     case 1260:
@@ -160,7 +166,7 @@ static void step_ranking2_part(TitleAttract& attract) {
         break;
     }
     step_ranking2(attract.ranking2);
-    step_replay_banner2(attract.banner2, attract.shelf2, attract.replay.slot);
+    step_replay_banner(attract.banner, attract.shelf2, attract.replay.slot);
 }
 
 static bool step_ranking_part(TitleAttract& attract, ScreenFade& fade, GameData& data, View& view) {
@@ -180,6 +186,10 @@ static bool step_ranking_part(TitleAttract& attract, ScreenFade& fade, GameData&
         open_ranking(attract.ranking, 0, true);
         break;
     case 2160:
+        if (!attract.skipped) { // decomp: submode_adv_ranking_main_func: u_show_some_ranking_sprite
+            show_replay_banner(attract.banner, attract.shelf, attract.replay.slot);
+        }
+        [[fallthrough]];
     case 1260:
     case 360:
         for (RankingRow& row : attract.ranking.rows) {
@@ -193,10 +203,17 @@ static bool step_ranking_part(TitleAttract& attract, ScreenFade& fade, GameData&
         close_ranking(attract.ranking, false);
         break;
     case 1620:
-        open_ranking(attract.ranking, 1, true);
+        if (!attract.skipped) {
+            open_ranking(attract.ranking, 1, true);
+        }
         break;
     case 720:
-        open_ranking(attract.ranking, 2, true);
+        if (!attract.skipped) {
+            open_ranking(attract.ranking, 2, true);
+        }
+        break;
+    case 90:
+        close_replay_banner(attract.banner);
         break;
     case 30:
         start_screen_fade(fade, FadeKind::out, {1, 1, 1, 1}, 30, true); // to white, the song with it. decomp: u_play_music(30, 2)
@@ -205,6 +222,7 @@ static bool step_ranking_part(TitleAttract& attract, ScreenFade& fade, GameData&
         break;
     }
     step_ranking(attract.ranking);
+    step_replay_banner(attract.banner, attract.shelf, attract.replay.slot);
     step_logo(attract);
     attract.timer -= 1;
     return attract.timer > 0;
@@ -249,6 +267,18 @@ static bool step_movie(TitleAttract& attract, ScreenFade& fade, const Cutscene& 
         start_screen_fade(fade, FadeKind::out, {0, 0, 0, 1}, 60);
     }
     return true;
+}
+
+void close_title_attract(TitleAttract& attract) {
+    attract.skipped = true;
+    if (attract.part == AttractPart::howto) {
+        close_attract_howto(attract.howto);
+    }
+    if (attract.part == AttractPart::ranking) {
+        close_ranking(attract.ranking, false);
+        close_ranking2(attract.ranking2, false);
+        close_replay_banner(attract.banner);
+    }
 }
 
 bool leave_title_attract(TitleAttract& attract, ScreenFade& fade) {
@@ -449,7 +479,7 @@ void draw_title_attract(Canvas& canvas, TitleAttract& attract, const Records& re
         draw_ranking2(canvas, attract.last2, attract.ranking2, alpha, tables2);
         const float wipe2 = static_cast<float>(attract.last2.wipe) +
                             static_cast<float>(attract.ranking2.wipe - attract.last2.wipe) * alpha;
-        draw_replay_banner2(canvas, attract.banner2, alpha, wipe2);
+        draw_replay_banner(canvas, attract.banner, alpha, wipe2);
         draw_copyright(canvas, false, 0, true);
         draw_press_start(canvas, attract);
         draw_rank_logo(canvas, attract, alpha);
@@ -469,6 +499,7 @@ void draw_title_attract(Canvas& canvas, TitleAttract& attract, const Records& re
     draw_ranking(canvas, attract.last, attract.ranking, alpha, tables);
     const float wipe = static_cast<float>(attract.last.wipe) +
                        static_cast<float>(attract.ranking.wipe - attract.last.wipe) * alpha;
+    draw_replay_banner(canvas, attract.banner, alpha, wipe);
     draw_copyright(canvas, attract.part == AttractPart::ranking, wipe);
     draw_press_start(canvas, attract);
     draw_rank_logo(canvas, attract, alpha);

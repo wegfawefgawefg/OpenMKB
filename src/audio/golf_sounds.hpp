@@ -6,6 +6,10 @@
 // the sounds that go on, of whom this machine watches
 struct GolfSounds {
     Voice gauge = 0;
+    bool down = false; // game 2: the song stays down from a holing to the next swing
+    bool replay = false;   // game 1's hole-in-one replay was on last step
+    bool replayed = false; // and its golfer has not been followed by anything since
+    int track = -1;        // the song asked for last step
 };
 
 // after every world step, for this machine's seats' players: each seat hears its own

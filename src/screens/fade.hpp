@@ -20,6 +20,7 @@ struct ScreenFade {
     int timer = 0, timer_max = 0;
     float part = 0;         // of the next step, drawn between
     bool music = false;     // the music goes down as it goes out (and up as it comes back)
+    float music_least = 0;  // and as far as this, 0-1
     int held_screen = -1;   // World::screen when it went to hold, for whoever fades it back in
     int back_in = 30;       // and how many steps it comes back in over then
 };

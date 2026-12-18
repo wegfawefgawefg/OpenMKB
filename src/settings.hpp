@@ -12,6 +12,10 @@
 enum BoundButton { bound_a, bound_b, bound_x, bound_y, bound_z, bound_l, bound_r, bound_start, bound_retry,
                    bound_count };
 
+// the free camera's own (screens/free_camera_run.cpp): open and leave it, fly up, fly down, fast, back to the
+// game's camera, hide the 2D, hold a scene
+enum FreeBind { free_open, free_up, free_down, free_fast, free_reset, free_hide, free_hold, free_bind_count };
+
 // SDL_GamepadButton and SDL_Scancode numbers, -1 for none; a bindings page edits these
 struct Bindings {
     std::array<int, bound_count> pad_button = {
@@ -27,6 +31,14 @@ struct Bindings {
     std::array<int, 4> key_stick_arrows = {SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, SDL_SCANCODE_LEFT,
                                            SDL_SCANCODE_RIGHT};
     int key_walk = SDL_SCANCODE_LSHIFT;
+    // the free camera's: all under the left hand on the keys. A pad's triggers fly up and down too
+    std::array<int, free_bind_count> free_key = {SDL_SCANCODE_G, SDL_SCANCODE_SPACE, SDL_SCANCODE_C,
+                                                 SDL_SCANCODE_LSHIFT, SDL_SCANCODE_R, SDL_SCANCODE_TAB,
+                                                 SDL_SCANCODE_F};
+    std::array<int, free_bind_count> free_pad = {
+        SDL_GAMEPAD_BUTTON_DPAD_DOWN, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+        SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_NORTH,          SDL_GAMEPAD_BUTTON_WEST,
+        SDL_GAMEPAD_BUTTON_SOUTH};
 };
 
 // where one pad rests (its guid is SDL's)
@@ -88,8 +100,7 @@ struct Settings {
     int frame_cap = 0;      // frames a second at most; 0 for none
     bool show_fps = false;  // the frame rate in a corner
     int msaa = 2; // smooth edges: 2x runs well on a Steam Deck
-    int render_scale = 100; // percent
-    bool chunky_textures = false; // the 3D's pictures unsmoothed
+    int render_scale = 100; // percent, or 0 for the GameCube's own 640x448 (render_scale_gamecube)
     bool send_reports = false;  // may crash and bug reports be sent
 };
 

@@ -251,7 +251,7 @@ void draw_name_entry_screen(Canvas& canvas, const NameEntryHud& hud, float alpha
         if (names.timer <= 120) {
             draw_name_entry_banner(canvas, static_cast<float>(120 - names.timer) + alpha);
         }
-        cover(canvas, {1, 1, 1, std::clamp(1 - steps / 30, 0.0f, 1.0f)}); // in from white over 30
+        cover(canvas, {1, 1, 1, std::clamp(1 - steps / 27, 0.0f, 1.0f)}); // in from white: start_screen_fade's 30 less 3
         return;
     case NameState::play: {
         draw_info(canvas, hud, alpha);
@@ -272,7 +272,7 @@ void draw_name_entry_screen(Canvas& canvas, const NameEntryHud& hud, float alpha
         return;
     case NameState::over:
         draw_table(canvas, hud, alpha);
-        cover(canvas, {1, 1, 1, std::clamp(steps / static_cast<float>(name_over_steps), 0.0f, 1.0f)});
+        cover(canvas, {1, 1, 1, std::clamp(steps / static_cast<float>(name_over_steps - 3), 0.0f, 1.0f)}); // 120 less 3
         draw_game_over(canvas, steps);
         return;
     case NameState::gone:

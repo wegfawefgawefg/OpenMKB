@@ -197,7 +197,11 @@ void step_world(World& world, const Inputs& inputs, GameData& data) {
         step_baseball(world, data);
         break;
     case Screen::tennis:
-        step_tennis(world);
+        step_tennis(world
+                    // stage-hash: off
+                    , data
+                    // stage-hash: on
+        );
         break;
     }
     release_watchers(world, mark);

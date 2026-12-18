@@ -8,7 +8,8 @@
 
 static constexpr int intro_song = 48;
 static constexpr int fight_song = 46;
-static constexpr int results_song = 64; // hyo: the prize-giving's, as mini_commend_init plays it
+static constexpr int results_song = 64;  // hyo: the prize-giving's. decomp: mini_commend_init (u_play_music(0x40, 0))
+static constexpr int results_song2 = 49; // hyosho. decomp2: smd_mini_commend_init (0x31 over 30)
 // game 2's: FIGHT_VIEW, FIGHT. Its match goes from the round's end to the prize-giving, whose song is
 // hyosho (commend_sounds.cpp). decomp2: mini_fight_4.c
 static constexpr int intro_song2 = 56, fight_song2 = 14;
@@ -174,7 +175,7 @@ void play_fight_sounds(Audio& audio, const World& world) {
     if (fight.phase == FightPhase::intro) {
         song = two ? intro_song2 : intro_song;
     } else if (fight.phase == FightPhase::results) {
-        song = results_song;
+        song = two ? results_song2 : results_song;
     }
     audio_music(audio, fight.game, song, 0.5f);
     // the round's end takes every song down over 60 steps under the winners' jingle; the next round's intro

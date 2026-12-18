@@ -3,7 +3,7 @@
 # Included by cmake/game.cmake after the openmkb target is made.
 
 # the game's version: bump it by hand
-set(OPENMKB_GAME_VERSION 0.1.0)
+set(OPENMKB_GAME_VERSION 0.2.0)
 set(OPENMKB_COMMIT "" CACHE STRING "The commit a release is built from")
 set(OPENMKB_BUILD_DATE "" CACHE STRING "The day a release is built")
 foreach(stamp OPENMKB_COMMIT OPENMKB_BUILD_DATE)

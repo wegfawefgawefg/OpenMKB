@@ -144,43 +144,75 @@ static void draw_heading(State& state, Canvas& canvas, float t) {
     }
 }
 
-// the 3D is under all the 2D: the garden goes round a hole the monkeys stand in
-static void draw_garden(Canvas& canvas, const Part& given, float row_gap) {
-    // drawn unzoomed round the zoomed hole, so it still reaches the window's edges
+// the kit's wood (ui.cpp draw_wood) as a frame only, its edges `thick` across: what is inside shows through
+static void draw_wood_frame(Canvas& canvas, const Part& box, float thick, float alpha) {
+    static constexpr float edge = 14, wood_width = 416, wood_height = 208;
+    const Bitmap wood = canvas.look2 ? bmp2_com_wood : bmp_com_menu_kiwaku_l2;
+    const float from_x[4] = {0, edge, wood_width - edge, wood_width};
+    const float from_y[4] = {0, edge, wood_height - edge, wood_height};
+    const float to_x[4] = {0, thick, box.width - thick, box.width};
+    const float to_y[4] = {0, thick, box.height - thick, box.height};
+    Look look;
+    look.x = box.x;
+    look.y = box.y;
+    look.colour.a = alpha;
+    for (int row = 0; row < 3; ++row) {
+        for (int column = 0; column < 3; ++column) {
+            if (row == 1 && column == 1) {
+                continue;
+            }
+            draw_quad(canvas, wood,
+                      {from_x[column], from_y[row], from_x[column + 1] - from_x[column], from_y[row + 1] - from_y[row]},
+                      to_x[column], to_y[row], to_x[column + 1] - to_x[column], to_y[row + 1] - to_y[row], look);
+        }
+    }
+}
+
+// the garden stands far behind the monkeys: the sprites just drawn go into their scene as quads that keep
+// their place on screen (as attract_logo.cpp's sink_into_scene)
+static void sink_garden(Frame& frame, Scene& scene, std::size_t first) {
+    static constexpr float depth = 200; // the monkeys stand at 20
+    const float per_pixel = depth * std::tan(scene.fov_y * 3.14159265f / 360) / 240;
+    for (std::size_t i = first; i < frame.sprites.size(); ++i) {
+        const Sprite& sprite = frame.sprites[i];
+        const float left = (sprite.x - 320) * per_pixel, right = (sprite.x + sprite.width - 320) * per_pixel;
+        const float top = (240 - sprite.y) * per_pixel, bottom = (240 - sprite.y - sprite.height) * per_pixel;
+        Quad quad;
+        quad.texture = sprite.texture;
+        quad.corners[0] = {left, top, -depth};
+        quad.corners[1] = {right, top, -depth};
+        quad.corners[2] = {right, bottom, -depth};
+        quad.corners[3] = {left, bottom, -depth};
+        const float uv[4][2] = {{sprite.uv[0], sprite.uv[1]}, {sprite.uv[2], sprite.uv[1]},
+                                {sprite.uv[2], sprite.uv[3]}, {sprite.uv[0], sprite.uv[3]}};
+        std::copy(&uv[0][0], &uv[0][0] + 8, &quad.uv[0][0]);
+        quad.colour = sprite.colour;
+        quad.blend = SpriteBlend::alpha;
+        scene.quads.push_back(quad);
+    }
+    frame.sprites.resize(first);
+}
+
+// the ranking's garden behind everything, the monkeys in front of it in a wooden box each
+static void draw_garden(Canvas& canvas, Scene& scene, const Part& given, float row_gap) {
+    // drawn unzoomed, so it still reaches the window's edges
     const float zoom = canvas.zoom;
     canvas.zoom = 1;
+    const SpriteFrame frame = sprite_frame(canvas.renderer.width, canvas.renderer.height);
+    const float scale = 1 + std::max(frame.spread / 320, frame.y / frame.scale / 240);
+    const std::size_t first = canvas.frame.sprites.size();
+    Look look;
+    look.x = 320 - 320 * scale;
+    look.y = 240 - 240 * scale;
+    draw_quad(canvas, bmp_rnk_mini_bg, {0, 0, 640, 480}, 0, 0, 640 * scale, 480 * scale, look);
+    sink_garden(canvas.frame, scene, first);
+    // a wooden box each, the boxes sharing their edges
     const Part hole = {320 + (given.x - 320) * zoom, 240 + (given.y - 240) * zoom, given.width * zoom,
                        given.height * zoom};
     row_gap *= zoom;
-    const SpriteFrame frame = sprite_frame(canvas.renderer.width, canvas.renderer.height);
-    const float scale = 1 + std::max(frame.spread / 320, frame.y / frame.scale / 240);
-    const float left = 320 - 320 * scale, top = 240 - 240 * scale;
-    const Part all = {-400, -200, 1440, 880};
-    const Part pieces[4] = {{all.x, all.y, hole.x - all.x, all.height},
-                            {hole.x + hole.width, all.y, all.x + all.width - hole.x - hole.width, all.height},
-                            {hole.x, all.y, hole.width, hole.y - all.y},
-                            {hole.x, hole.y + hole.height, hole.width, all.y + all.height - hole.y - hole.height}};
-    for (const Part& piece : pieces) {
-        const float x0 = std::max(piece.x, left), x1 = std::min(piece.x + piece.width, left + 640 * scale);
-        const float y0 = std::max(piece.y, top), y1 = std::min(piece.y + piece.height, top + 480 * scale);
-        Look look;
-        look.x = x0;
-        look.y = y0;
-        draw_quad(canvas, bmp_rnk_mini_bg, {(x0 - left) / scale, (y0 - top) / scale, (x1 - x0) / scale, (y1 - y0) / scale},
-                  0, 0, x1 - x0, y1 - y0, look);
-    }
-    // the wood's edges round it
-    const auto bar = [&](float x, float y, float w, float h) {
-        draw_fill(canvas, x, y, w, h, rgb(90, 74, 14));
-        draw_fill(canvas, x + 2, y + 2, w - 4, h - 4, rgb(196, 170, 52));
-    };
-    bar(hole.x - 5, hole.y - 5, hole.width + 10, 8);
-    bar(hole.x - 5, hole.y + hole.height - 3, hole.width + 10, 8);
-    bar(hole.x - 5, hole.y - 5, 8, hole.height + 10);
-    bar(hole.x + hole.width - 3, hole.y - 5, 8, hole.height + 10);
-    // a box each
-    for (float y = hole.y + row_gap; y < hole.y + hole.height - 8; y += row_gap) {
-        bar(hole.x - 5, y - 4, hole.width + 10, 8);
+    const float thick = 10 * zoom, out = 6 * zoom;
+    for (float y = hole.y; y < hole.y + hole.height - 8; y += row_gap) {
+        draw_wood_frame(canvas, {hole.x - out, y - out, hole.width + 2 * out, row_gap + 2 * out}, thick, 1);
     }
     canvas.zoom = zoom;
 }
@@ -207,17 +239,23 @@ void draw_rush_show(State& state, Canvas& canvas, float alpha) {
     }
     Scene& scene = add_show(canvas);
     scene.clear = true;
-    scene.clear_colour = rgb(250, 238, 200);
-    draw_garden(canvas, {64, top - gap / 2, 104, static_cast<float>(count) * gap}, gap);
+    draw_garden(canvas, scene, {64, top - gap / 2, 104, static_cast<float>(count) * gap}, gap);
     draw_dim(canvas, 1 - ease((t - 15) / 12));
     draw_heading(state, canvas, t);
     const float heads = ease((t - 16) / 16);
+    // the columns' names on a plank of their own over the rows'
+    const float heads_y = top - gap / 2 - 15;
+    draw_wood(canvas, 380, heads_y - 13, 220, 26, heads);
+    Colour head_colour = ui_dull;
+    head_colour.a = heads;
     if (!results && !race) {
         draw_text(canvas, Font::asc_16x16, "TIME",
-                  {.x = time_right, .y = 128, .align = Align::right_centre, .colour = {1, 1, 1, heads}});
+                  {.x = time_right, .y = heads_y, .align = Align::right_centre, .scale_x = 0.8f, .scale_y = 0.8f,
+                   .colour = head_colour});
     }
     draw_text(canvas, Font::asc_16x16, race ? "FLOORS WON" : "POINTS",
-              {.x = 588, .y = 128, .align = Align::right_centre, .scale_x = 0.8f, .scale_y = 0.8f, .colour = {1, 1, 1, heads}});
+              {.x = 588, .y = heads_y, .align = Align::right_centre, .scale_x = 0.8f, .scale_y = 0.8f,
+               .colour = head_colour});
     for (int i = 0; i < count; ++i) {
         const int player = order[i];
         const BoardRow& row = show.rows[player];
@@ -231,14 +269,13 @@ void draw_rush_show(State& state, Canvas& canvas, float alpha) {
             continue;
         }
         const bool first = row.place == 0 && (results || totals);
-        Colour back = first ? Colour{0.55f, 0.42f, 0, 0.7f} : Colour{0, 0, 0, 0.45f};
-        if (row.flash > 0) {
-            back.g += 0.3f * std::max(static_cast<float>(row.flash) - alpha, 0.0f) / 60;
-        }
-        draw_fill(canvas, x + 180, y - gap / 2 + 3, 420, gap - 6, back);
+        // a plank each, the first lit, one moving up flashing
+        const float flash = row.flash > 0 ? std::max(static_cast<float>(row.flash) - alpha, 0.0f) / 60 : 0;
+        const float lit = (first ? 0.14f : 0) + 0.3f * flash;
+        draw_wood(canvas, x + 180, y - gap / 2 + 3, 420, gap - 6, 1, {lit, lit * 0.8f, 0, 0});
         draw_text(canvas, Font::asc_32x32, std::to_string(row.place + 1),
                   {.x = x + 206, .y = y, .align = Align::centre, .scale_x = gap / 60, .scale_y = gap / 60,
-                   .colour = row.place == 0 ? rgb(255, 220, 40) : Colour{}});
+                   .colour = row.place == 0 ? rgb(255, 220, 40) : ui_dull});
 
         ShowMonkey monkey;
         monkey.x = 116;
@@ -256,17 +293,17 @@ void draw_rush_show(State& state, Canvas& canvas, float alpha) {
             const float scale = gap / 80;
             draw_text(canvas, Font::asc_32x32, time,
                       {.x = x + time_right, .y = y, .align = Align::right_centre, .scale_x = scale,
-                       .scale_y = scale, .colour = mine.best > 0 ? Colour{} : Colour{0.6f, 0.6f, 0.6f, 1}});
+                       .scale_y = scale, .colour = mine.best > 0 ? ui_dull : ui_gone});
             name_end = x + time_right - text_width(Font::asc_32x32, time) * scale;
         }
         const float most = name_end - 14 - (x + 232);
         draw_words_fit(canvas, fit_name(player_name(state, player), gap / 56, most), x + 232, y,
-                       Align::left_centre, first ? ui_bright : Colour{1, 1, 1, 1}, gap / 56, most);
+                       Align::left_centre, first ? ui_bright : ui_dull, gap / 56, most);
         if (!results && !race) {
             const int gained = mine.points - mine.before;
             if (gained > 0 && !totals) {
-                draw_text(canvas, Font::asc_20x20, "+" + std::to_string(gained),
-                          {.x = x + 538, .y = y, .align = Align::right_centre, .scale_x = 0.8f, .scale_y = 0.8f, .colour = rgb(90, 255, 110)});
+                draw_text(canvas, Font::num_22x22, "+" + std::to_string(gained),
+                          {.x = x + 496, .y = y, .align = Align::left_centre, .scale_x = 0.7f, .scale_y = 0.7f, .colour = rgb(90, 255, 110)});
             }
         }
         const int points = totals ? mine.points : mine.before;

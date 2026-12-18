@@ -263,7 +263,7 @@ static bool make_targets(VulkanState& vk, int width, int height) {
 }
 
 // the shared many samples and depth are as big as a made picture may be
-static constexpr int made_most = 512;
+static constexpr int made_most = 640; // game 2's flat mirror: the EFB's 640x448
 
 bool vk_fit_made(VulkanState& vk, int slot, int width, int height) {
     if (slot < 0 || slot >= max_made_pictures || width < 1 || height < 1 || width > made_most ||
@@ -397,9 +397,10 @@ bool vk_fit_window(VulkanState& vk) {
     // the pictures, the size of the window's part they fill
     const PictureBox box = picture_box(static_cast<int>(extent.width), static_cast<int>(extent.height), vk.options.box43);
     vk.picture = {{box.x, box.y}, {static_cast<std::uint32_t>(box.width), static_cast<std::uint32_t>(box.height)}};
-    const int scale = std::clamp(vk.options.render_scale, 25, 400);
-    const int width = std::clamp(box.width * scale / 100, 1, 8192);
-    const int height = std::clamp(box.height * scale / 100, 1, 8192);
+    int width = 1, height = 1;
+    scene_pixels(box.width, box.height, vk.options.render_scale, width, height);
+    width = std::clamp(width, 1, 8192);
+    height = std::clamp(height, 1, 8192);
     destroy_images(vk);
     if (vk.texture_pool) { // sets that named screen_copy's old picture
         vk_forget_textures(vk);

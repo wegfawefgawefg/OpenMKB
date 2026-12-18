@@ -156,9 +156,36 @@ bool music_open(MusicReader& reader, const Disc& disc, Game game, int track, std
     reader = {};
     reader.game = game;
     reader.track = music_track(game, track);
-    return game == Game::two && track < music2_adp_first
-               ? open_dsp(reader.file, disc, reader.track.file, error)
-               : open_adp(reader.file, disc, game, reader.track.file, reader.track.end, error);
+    const bool dsp = game == Game::two && track < music2_adp_first;
+    if (!(dsp ? open_dsp(reader.file, disc, reader.track.file, error)
+              : open_adp(reader.file, disc, game, reader.track.file, reader.track.end, error))) {
+        return false;
+    }
+    if (dsp) {
+        reader.length = reader.file.end;
+        reader.loop_at = reader.file.loop;
+        reader.once = !reader.file.loops;
+        return true;
+    }
+    // an opening goes over to another file, which then repeats; or the file repeats itself
+    const bool other = reader.track.loop[0] && std::strcmp(reader.track.loop, reader.track.file) != 0;
+    reader.length = reader.file.end + (other ? reader.track.loop_end : 0);
+    reader.loop_at = other ? reader.file.end : 0;
+    reader.once = !reader.track.loop[0];
+    return true;
+}
+
+void music_skip(MusicReader& reader, const Disc& disc, std::uint64_t frames) {
+    std::vector<std::int16_t> thrown(adp_block_frames * 2 * 256);
+    const auto most = static_cast<std::uint64_t>(thrown.size() / 2);
+    while (frames > 0) {
+        const int want = static_cast<int>(std::min(frames, most));
+        const int got = music_read(reader, disc, thrown.data(), want);
+        if (got < want) {
+            return; // the end of one that plays once
+        }
+        frames -= static_cast<std::uint64_t>(got);
+    }
 }
 
 int music_read(MusicReader& reader, const Disc& disc, std::int16_t* out, int frames) {

@@ -37,11 +37,12 @@ struct RushPlayer {
 };
 
 struct Rush {
-    CourseMode next; // the leader's pick: from the next stage on
+    CourseMode next; // the leader's pick: a stage in play starts again with it, else the next one
     CourseMode mode; // of this one
     std::uint8_t picked_course; // the Course picked in the menus
     std::uint8_t skipped;
     std::uint8_t nudges; // so far: whose plea is said next
+    CourseMode scored; // what the course's points count: Rush's places or Race's floors won
     std::uint32_t over_steps; // since it was decided; 0 while it isn't
     std::uint32_t records; // high scores on this course so far
     std::array<std::int32_t, rush_own_times> own; // alone: the best times on the stage; 0 for none

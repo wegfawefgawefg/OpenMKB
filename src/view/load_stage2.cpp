@@ -1,11 +1,13 @@
 #include "view/stage2_view.hpp"
 #include "view/load_stage2.hpp"
+#include "view/stage2_mirror.hpp"
 
 #include "disc/big_endian.hpp"
 #include "formats/model.hpp"
 #include "math/mtx.hpp"
 #include "render/renderer.hpp"
 #include "stage/themes2.hpp"
+#include "world/bowling.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -61,6 +63,8 @@ void load_stage2_light(Stage2View& view, const Disc& disc) {
     sun.colour = {be_float(light, 0x34), be_float(light, 0x38), be_float(light, 0x3C), 1};
     sun.direction =
         shining(static_cast<Angle>(be16(light, 0x40)), static_cast<Angle>(be16(light, 0x42)));
+    view.light_rot_x = static_cast<Angle>(be16(light, 0x40));
+    view.light_rot_y = static_cast<Angle>(be16(light, 0x42));
     view.background_has_sun = true;
     switch (view.theme) {
     case 17: // the volcano
@@ -151,6 +155,18 @@ static void find_models(Stage2View& view) {
         view.switches[i] = find_ending(view, switches[i]).id;
     }
     view.wormhole = find_ending(view, "WORMHOLE");
+    view.wormholes.surface = find_ending(view, "WORM_SURFACE");
+}
+
+// a switch with no model of its own in the stage or background is common model 92 (stage 195's
+// green A discs). decomp2: find_button_models
+void use_common_switches(Stage2View& view, ModelId common) {
+    static constexpr int common_switch = 92;
+    for (ModelId& model : view.switches) {
+        if (model < 0 && common >= 0) {
+            model = common + common_switch;
+        }
+    }
 }
 
 void free_stage2_view(Stage2View& view, Renderer& renderer) {
@@ -171,6 +187,8 @@ std::unique_ptr<Stage2Files> read_stage2_files(const Disc& disc, int stage) {
     auto files = std::make_unique<Stage2Files>();
     files->stage = stage;
     files->lit.theme = stage2_theme(disc, stage);
+    files->lit.generators = read_generators(disc, stage);
+    files->lit.mirrors = read_mirrors2(disc, stage);
     char path[64];
     std::snprintf(path, sizeof path, "stage/st%03d", stage);
     if (!read_models(disc, path, files->sets.emplace_back())) {
@@ -183,8 +201,9 @@ std::unique_ptr<Stage2Files> read_stage2_files(const Disc& disc, int stage) {
     }
     // common's goal if it has none; the sea's vents glow in common model 95 (decomp2: wat2_draw_lights),
     // the whale's wave pattern starts from model 97's picture (decomp2: whale_make_pattern_tex)
+    // and Bowling 2's lane mirror is bent by model 97's (decomp2: make_wavy_mirror_bump_texture)
     if (sea_world(files->lit.theme) || files->lit.theme == whale_theme || gear_world(files->lit.theme) ||
-        files->lit.theme == bonus_theme ||
+        files->lit.theme == bonus_theme || stage == bowling_stage2 ||
         std::none_of(files->sets.begin(), files->sets.end(), has_goal)) {
         if (read_models(disc, "init/common", files->sets.emplace_back())) {
             files->common_set = static_cast<int>(files->sets.size()) - 1;
@@ -234,6 +253,9 @@ bool upload_stage2_part(Stage2View& view, Stage2Files& files, const Stage& stage
     if (view.theme == bonus_theme && files.common_first >= 0) { // decomp2: fn_1_8B44's normalTex, envTex
         view.bonus.glass_bend = renderer_model_texture(renderer, files.common_first + 97);
         view.bonus.glass_shine = renderer_model_texture(renderer, files.common_first + 95);
+    }
+    if (files.stage == bowling_stage2 && files.common_first >= 0) {
+        view.wavy_bump = renderer_model_texture(renderer, files.common_first + 97);
     }
     if (view.theme == whale_theme && files.common_first >= 0) {
         view.whale.sphere_picture = renderer_model_texture(renderer, files.common_first + 97);

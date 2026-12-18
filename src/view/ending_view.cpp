@@ -163,7 +163,8 @@ static void follow_aim(EndingView& view, const Ending& ending, int leader) {
     }
     view.last_eye = view.eye;
     view.last_look = view.look;
-    // eye_mode 3: from where it is, drifting on (unk4 = camera eye, unk10 = its velocity)
+    // eye_mode 3: from where it is, drifting on (unk4 = camera eye, unk10 = its velocity, moved on by
+    // ending_main after the scene's step and before the camera's)
     if (aim.eye_mode == 3 && !view.holding) {
         view.holding = true;
         view.held_eye = view.eye;
@@ -181,13 +182,17 @@ static void follow_aim(EndingView& view, const Ending& ending, int leader) {
         view.cuts = aim.cuts;
         view.eye = eye_to;
         view.look = look_to;
-        view.eye_vel = aim.eye_mode >= 2 ? Vec3{0, 0, 0} : aim.eye_vel;
+        // a held eye is unk4/unk10 there; a look at a joint zeroes the eye's velocity, not the look's
+        // (the look's is camera_clear's 0)
+        const Vec3 eye_vel = aim.eye_mode == 3 ? view.held_vel : aim.eye_vel;
+        view.eye_vel = aim.eye_mode == 2 || aim.look_mode == 2 ? Vec3{0, 0, 0} : eye_vel;
         view.look_vel = aim.look_mode == 2 ? Vec3{0, 0, 0} : aim.look_vel;
         view.last_eye = view.eye;
         view.last_look = view.look;
     }
     const Vec3 eye_before = view.eye, look_before = view.look;
-    if (aim.eye_mode == 0 || aim.eye_mode == 3) {
+    // held with drag is unk0 1 there: eased to the drifting point, not on it
+    if (aim.eye_mode == 0 || (aim.eye_mode == 3 && aim.drag == 0)) {
         view.eye = eye_to;
     } else {
         view.eye_vel = view.eye_vel + ((eye_to - view.eye) * 0.05f - view.eye_vel) * 0.5f;
@@ -225,6 +230,14 @@ static void sparkle(Effects& effects, Vec3 pos, EndingView& view) {
     effect.size = 0.6f;
     effect.end_size = 0.1f;
     effect.colour = {1, 1, 0.8f, 1};
+}
+
+// a turn as the original's s16 holds it: the same rotation, within one turn of 0
+static float s16_turn(float turn) {
+    return static_cast<float>(static_cast<std::int16_t>(static_cast<std::int32_t>(turn)));
+}
+static Vec3 s16_turn(Vec3 turn) {
+    return {s16_turn(turn.x), s16_turn(turn.y), s16_turn(turn.z)};
 }
 
 // decomp: ending_banana_main's kinds 4-10
@@ -288,7 +301,8 @@ static void step_bananas(EndingView& view, Effects& effects, const World& world)
                 banana.vel = (Vec3{0.15016f, 20.07f, -60.0f} - banana.pos) * per;
                 banana.pos = banana.pos + banana.vel;
                 if (banana.timer == 0) {
-                    banana.spin = banana.spin * 0.92f - banana.turn * 0.1f;
+                    // to the model's own turn, the nearest way round (unk30 is an S16Vec there)
+                    banana.spin = banana.spin * 0.92f - s16_turn(banana.turn) * 0.1f;
                 }
             } else {
                 banana.vel = {0.025f * (0.15016f - banana.pos.x), 0.025f * (20.07f - banana.pos.y), 0};
@@ -306,6 +320,8 @@ static void step_bananas(EndingView& view, Effects& effects, const World& world)
             const EndingActor& actor = ending.actors[0];
             banana.pos = actor.pos + Vec3{0.15016f, 0.07f, 0};
             banana.turn = {static_cast<float>(actor.turn[0]), static_cast<float>(actor.turn[1]), static_cast<float>(actor.turn[2])};
+            // drawn between steps from where it was, the short way round, not back through the float's turns
+            banana.last_turn = banana.turn + s16_turn(banana.last_turn - banana.turn);
             break;
         }
         default:

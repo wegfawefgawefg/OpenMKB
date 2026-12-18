@@ -18,7 +18,7 @@
 static constexpr int fps = 60;
 static constexpr Colour no_add = {0, 0, 0, 0};
 
-static Bitmap rnk2(int index) {
+Bitmap rnk2(int index) {
     return static_cast<Bitmap>((bank_rnk2 << 8) + index);
 }
 static Bitmap com2(int index) {
@@ -31,7 +31,7 @@ static constexpr int face_bitmaps[4][6] = {{0x0F, 0x0F, 0x46, 0x48, 0x48, 0x48},
                                            {0x33, 0x33, 0x41, 0x41, 0x41, 0x41},
                                            {0x03, 0x5B, 0x5C, 0x5D, 0x5D, 0x5C}};
 
-static void cover(Canvas& canvas, Colour colour, float alpha) {
+void name2_cover(Canvas& canvas, Colour colour, float alpha) {
     if (alpha <= 0) {
         return;
     }
@@ -42,16 +42,7 @@ static void cover(Canvas& canvas, Colour colour, float alpha) {
     sprite.stretch = true;
 }
 
-struct Put {
-    float x = 0, y = 0, zoom_x = 1, zoom_y = 1;
-    float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
-    Align align = Align::left_top;
-    Colour colour = {1, 1, 1, 1};
-    Colour add = {0, 0, 0, 0};
-    float turn = 0;
-};
-
-static void put(Canvas& canvas, Bitmap bitmap, const Put& at) {
+void name2_put(Canvas& canvas, Bitmap bitmap, const Put& at) {
     const Picture picture = find_picture(canvas, bitmap);
     if (picture.width == 0) {
         return;
@@ -72,8 +63,8 @@ static void put(Canvas& canvas, Bitmap bitmap, const Put& at) {
 }
 
 // white with a black shadow, `shadow` px down and right. decomp2: ne_puts_shadow
-static void shadowed(Canvas& canvas, Font font, std::string_view text, float x, float y, Colour add,
-                     float shadow = 3, Align align = Align::left_top, Colour colour = {1, 1, 1, 1}) {
+void name2_shadowed(Canvas& canvas, Font font, std::string_view text, float x, float y, Colour add,
+                    float shadow, Align align, Colour colour) {
     Look look;
     look.x = x + shadow;
     look.y = y + shadow;
@@ -88,13 +79,13 @@ static void shadowed(Canvas& canvas, Font font, std::string_view text, float x, 
 }
 
 // decomp2: ne_blink_color: white that comes and goes each second; ne_glow_color: yellow, twice a second
-static Colour blink(int steps) {
+Colour name2_blink(int steps) {
     int c = steps % 60;
     c = c > 30 ? 60 - c : c;
     const float v = static_cast<float>(c * 8) / 255.0f;
     return {v, v, v, 0};
 }
-static Colour glow(int steps) {
+Colour name2_glow(int steps) {
     int c = steps % 30;
     c = c > 15 ? 30 - c : c;
     const float v = static_cast<float>(c * 0x11) / 255.0f;
@@ -121,7 +112,7 @@ static void draw_heads(Canvas& canvas, float x, float y, float fade) {
         at.v0 = head.v0;
         at.v1 = head.v0 + 0.140625f;
         at.colour.a = std::clamp(fade, 0.0f, 1.0f);
-        put(canvas, rnk2(0x24), at);
+        name2_put(canvas, rnk2(0x24), at);
     }
 }
 
@@ -136,9 +127,9 @@ static void draw_floor(Canvas& canvas, float x, float y, int floor, int course, 
             dash.colour = black ? Colour{0, 0, 0, 1} : Colour{1, 1, 1, 1};
             dash.x = black ? x + 5 : x + 3;
             dash.y = black ? y + 2 : y;
-            put(canvas, rnk2(0x21), dash);
+            name2_put(canvas, rnk2(0x21), dash);
             dash.x += black ? 18 : 17;
-            put(canvas, rnk2(0x21), dash);
+            name2_put(canvas, rnk2(0x21), dash);
         }
         return;
     }
@@ -147,16 +138,16 @@ static void draw_floor(Canvas& canvas, float x, float y, int floor, int course, 
         icon.x = x + 2;
         icon.y = y + 3;
         icon.colour = {0, 0, 0, 1};
-        put(canvas, rnk2(course), icon);
+        name2_put(canvas, rnk2(course), icon);
         icon.x -= 2;
         icon.y -= 2;
         icon.colour = {1, 1, 1, 1};
         icon.add = add;
-        put(canvas, rnk2(course), icon);
+        name2_put(canvas, rnk2(course), icon);
     }
     char text[8];
     std::snprintf(text, sizeof text, "%2d", std::clamp(floor, 0, 99));
-    shadowed(canvas, Font::rank2_floor_num, text, x + 16, y + 1, add, 2);
+    name2_shadowed(canvas, Font::rank2_floor_num, text, x + 16, y + 1, add, 2);
 }
 
 // seven digits, 17 apart. decomp2: fn_1_127390's and fn_1_129BDC's score
@@ -166,21 +157,21 @@ static void draw_score(Canvas& canvas, float x, float y, int score, Colour add, 
     for (int div = 1000000; div > 0; div /= 10, ++column) {
         const char digit[2] = {static_cast<char>('0' + n / div), 0};
         n %= div;
-        shadowed(canvas, Font::rank2_floor_num, digit, x + static_cast<float>(column * 17), y, add, shadow);
+        name2_shadowed(canvas, Font::rank2_floor_num, digit, x + static_cast<float>(column * 17), y, add, shadow);
     }
 }
 
 // decomp2: fn_1_125B14: face A wobbling behind, face B fading in front of it every 10 steps
-static void draw_face(Canvas& canvas, float x, float y, int monkey, int face_b, int face_a, int steps) {
+void name2_face(Canvas& canvas, float x, float y, int monkey, int face_b, int face_a, int steps) {
     Put face;
     face.x = x;
     face.y = y;
     face.zoom_x = 0.5f;
     face.zoom_y = 0.328125f;
     face.turn = 5120.0f * sine(static_cast<std::int16_t>(steps << 9)) * 360.0f / 65536.0f;
-    put(canvas, com2(face_bitmaps[monkey & 3][face_a % 6]), face);
+    name2_put(canvas, com2(face_bitmaps[monkey & 3][face_a % 6]), face);
     face.colour.a = 1.0f - static_cast<float>(steps % 10) / 10.0f;
-    put(canvas, com2(face_bitmaps[monkey & 3][face_b % 6]), face);
+    name2_put(canvas, com2(face_bitmaps[monkey & 3][face_b % 6]), face);
 }
 
 // decomp2: ne_story_slide_x: in from the right over a second, out to the left in state 5
@@ -195,15 +186,14 @@ static float entry_x(const NameEntry2Player& mine) {
 }
 
 // the help bar and its orange line, dropping away in state 5. decomp2: lbl_1_data_6CD58, ne_help_line
-static void draw_help_bar(Canvas& canvas, const NameEntry2Player& mine) {
-    const float drop = mine.state == Name2State::shown ? static_cast<float>(2 * fps - mine.timer) : 0;
+void name2_help_bar(Canvas& canvas, float drop) {
     Put bar;
     bar.x = 320;
     bar.y = 400 + drop * (drop + 1) / 2;
     bar.zoom_x = 1.2f;
     bar.zoom_y = 1.5f;
     bar.align = Align::centre;
-    put(canvas, rnk2(0x19), bar);
+    name2_put(canvas, rnk2(0x19), bar);
     // decomp2: ne_help_line: font 3 at 0.8, orange, a shadow 2 px off, at y 415 (the lines' top)
     // one string of two lines, as the original's, so the lines are a whole line apart (two lines placed
     // 20 px apart by hand overlapped at this font's height)
@@ -227,7 +217,7 @@ static void draw_help_bar(Canvas& canvas, const NameEntry2Player& mine) {
 static void draw_entry(Canvas& canvas, const NameEntry2Player& mine) {
     const float x = entry_x(mine);
     const float y = 54;
-    draw_help_bar(canvas, mine);
+    name2_help_bar(canvas, mine.state == Name2State::shown ? static_cast<float>(2 * fps - mine.timer) : 0);
     float fade = 1;
     if (mine.state == Name2State::ready) {
         fade = static_cast<float>(fps - mine.timer) / fps;
@@ -239,16 +229,16 @@ static void draw_entry(Canvas& canvas, const NameEntry2Player& mine) {
     frame.x = x;
     frame.y = y;
     frame.zoom_x = 2.5f;
-    put(canvas, rnk2(0x14), frame);
+    name2_put(canvas, rnk2(0x14), frame);
     const char place[2] = {static_cast<char>('0' + mine.rank), 0};
-    shadowed(canvas, Font::rank2_places, place, x + 36, y, no_add);
+    name2_shadowed(canvas, Font::rank2_places, place, x + 36, y, no_add);
     for (int i = 0; i < name2_length; ++i) {
         const char letter[2] = {mine.name[i], 0};
-        shadowed(canvas, Font::rank2_asc_32x32, letter, x + 119 + static_cast<float>(i * 34), y, no_add);
+        name2_shadowed(canvas, Font::rank2_asc_32x32, letter, x + 119 + static_cast<float>(i * 34), y, no_add);
     }
     draw_floor(canvas, x + 341, y, mine.floor, mine.course, no_add);
     draw_score(canvas, x + 407, y + 1, mine.score, no_add, 3);
-    draw_face(canvas, x + 543, y - 5, mine.monkey, mine.face_b, mine.face_a, mine.steps);
+    name2_face(canvas, x + 543, y - 5, mine.monkey, mine.face_b, mine.face_a, mine.steps);
 }
 
 // Story's headings: RANK NAME SCORE BANANA TIME. decomp2: fn_1_126264's lbl_1_data_6CDA8, 6CDF8, 6CE48,
@@ -272,7 +262,7 @@ static void draw_story_heads(Canvas& canvas, float x, float y) {
         at.u1 = head.u1;
         at.v0 = head.v0;
         at.v1 = head.v0 + 0.140625f;
-        put(canvas, rnk2(0x24), at);
+        name2_put(canvas, rnk2(0x24), at);
     }
 }
 
@@ -302,7 +292,7 @@ static void draw_story_row(Canvas& canvas, float x, float y, const char* name, i
     for (int column = 0; column < 3; ++column) {
         const char digit[2] = {count[column], 0};
         if (digit[0] != ' ') {
-            shadowed(canvas, Font::rank2_floor_num, digit, x + 428 + static_cast<float>(column * 17), y + 1, add,
+            name2_shadowed(canvas, Font::rank2_floor_num, digit, x + 428 + static_cast<float>(column * 17), y + 1, add,
                      shadow);
         }
     }
@@ -313,8 +303,8 @@ static void draw_story_row(Canvas& canvas, float x, float y, const char* name, i
         const float at = x + 493 + static_cast<float>(i * 47);
         const char tens[2] = {static_cast<char>('0' + parts[i] / 10), 0};
         const char ones[2] = {static_cast<char>('0' + parts[i] % 10), 0};
-        shadowed(canvas, Font::rank2_floor_num, tens, at, y + 1, add, shadow);
-        shadowed(canvas, Font::rank2_floor_num, ones, at + 17, y + 1, add, shadow);
+        name2_shadowed(canvas, Font::rank2_floor_num, tens, at, y + 1, add, shadow);
+        name2_shadowed(canvas, Font::rank2_floor_num, ones, at + 17, y + 1, add, shadow);
         if (i < 2) {
             Look colon;
             colon.scale_x = 0.66f;
@@ -336,15 +326,15 @@ static void draw_story_row(Canvas& canvas, float x, float y, const char* name, i
 static void draw_story_entry(Canvas& canvas, const NameEntry2Player& mine) {
     const float x = entry_x(mine);
     const float y = 54;
-    draw_help_bar(canvas, mine);
+    name2_help_bar(canvas, mine.state == Name2State::shown ? static_cast<float>(2 * fps - mine.timer) : 0);
     draw_story_heads(canvas, x, 29);
     Put frame;
     frame.x = x;
     frame.y = y;
     frame.zoom_x = 2.5f;
-    put(canvas, rnk2(0x14), frame);
+    name2_put(canvas, rnk2(0x14), frame);
     const char place[2] = {static_cast<char>('0' + mine.rank), 0};
-    shadowed(canvas, Font::rank2_places, place, x + 24, y, no_add);
+    name2_shadowed(canvas, Font::rank2_places, place, x + 24, y, no_add);
     draw_story_row(canvas, x, y, mine.name, mine.score, mine.bananas, mine.seconds, no_add, 3);
 }
 
@@ -359,10 +349,10 @@ static void draw_banner(Canvas& canvas, const NameEntry2Hud& hud) {
     banner.x = 320;
     banner.y = y;
     banner.align = Align::centre;
-    put(canvas, rnk2(0x19), banner);
+    name2_put(canvas, rnk2(0x19), banner);
     static constexpr const char* modes[5] = {"BEGINNER MODE", "ADVANCED MODE", "EXPERT MODE", "MASTER MODE",
                                              "STORY MODE"};
-    shadowed(canvas, Font::text2, modes[std::clamp(hud.mode, 0, 4)], 320, y, no_add, 3, Align::centre,
+    name2_shadowed(canvas, Font::text2, modes[std::clamp(hud.mode, 0, 4)], 320, y, no_add, 3, Align::centre,
              {1, 1, 0, 1});
 }
 
@@ -377,22 +367,22 @@ static void draw_top_five(Canvas& canvas, const NameEntry2Hud& hud) {
         const Ranking2Row& row = hud.rows[static_cast<std::size_t>(i)];
         const float y = 122 + 68 * static_cast<float>(i);
         const bool mine_row = i == mine.rank - 1;
-        const Colour add = mine_row ? blink(mine.steps) : no_add;
+        const Colour add = mine_row ? name2_blink(mine.steps) : no_add;
         Put frame;
         frame.x = x;
         frame.y = y;
         frame.zoom_x = 2.5f;
-        frame.add = mine_row ? glow(mine.steps) : no_add;
-        put(canvas, rnk2(0x14), frame);
+        frame.add = mine_row ? name2_glow(mine.steps) : no_add;
+        name2_put(canvas, rnk2(0x14), frame);
         const char place[2] = {static_cast<char>('1' + i), 0};
-        shadowed(canvas, Font::rank2_places, place, x + 36, y - 1, add, 2);
+        name2_shadowed(canvas, Font::rank2_places, place, x + 36, y - 1, add, 2);
         for (int k = 0; k < name2_length && row.name[k] != 0; ++k) {
             const char letter[2] = {row.name[k], 0};
-            shadowed(canvas, Font::rank2_asc_32x32, letter, x + 119 + static_cast<float>(k * 34), y - 1, add, 2);
+            name2_shadowed(canvas, Font::rank2_asc_32x32, letter, x + 119 + static_cast<float>(k * 34), y - 1, add, 2);
         }
         draw_floor(canvas, x + 341, y - 1, row.floor, row.course, add);
         draw_score(canvas, x + 407, y + 1, row.score, add, 2);
-        draw_face(canvas, x + 543, y - 4, row.monkey, mine.face_b, mine.face_a, mine.steps);
+        name2_face(canvas, x + 543, y - 4, row.monkey, mine.face_b, mine.face_a, mine.steps);
     }
 }
 
@@ -407,21 +397,21 @@ static void draw_story_five(Canvas& canvas, const NameEntry2Hud& hud) {
         const Ranking2Row& row = hud.rows[static_cast<std::size_t>(i)];
         const float y = 122 + 68 * static_cast<float>(i);
         const bool mine_row = i == mine.rank - 1;
-        const Colour add = mine_row ? blink(mine.steps) : no_add;
+        const Colour add = mine_row ? name2_blink(mine.steps) : no_add;
         Put frame;
         frame.x = x;
         frame.y = y;
         frame.zoom_x = 2.5f;
-        frame.add = mine_row ? glow(mine.steps) : no_add;
-        put(canvas, rnk2(0x14), frame);
+        frame.add = mine_row ? name2_glow(mine.steps) : no_add;
+        name2_put(canvas, rnk2(0x14), frame);
         const char place[2] = {static_cast<char>('1' + i), 0};
-        shadowed(canvas, Font::rank2_places, place, x + 24, y - 1, add, 2);
+        name2_shadowed(canvas, Font::rank2_places, place, x + 24, y - 1, add, 2);
         draw_story_row(canvas, x, y, row.name, row.score, row.bananas, row.seconds, add, 2);
     }
 }
 
 // decomp2: fn_1_1242CC, fn_1_1243A8: text box 1 over the intro's last four seconds
-static void draw_help_boxes(Canvas& canvas, const NameEntry2Player& mine) {
+void name2_help_boxes(Canvas& canvas, const NameEntry2Player& mine) {
     if (mine.state != Name2State::intro || mine.timer > 4 * fps || mine.timer <= 0) {
         return;
     }
@@ -443,12 +433,16 @@ static void draw_help_boxes(Canvas& canvas, const NameEntry2Player& mine) {
 void draw_name_entry2_screen(Canvas& canvas, const NameEntry2Hud& hud, float alpha) {
     const NameEntry2Player& mine = hud.mine;
     (void)alpha;
+    if (hud.party != 0) {
+        draw_party_ranking(canvas, hud);
+        return;
+    }
     if (hud.points_phase != 0) {
         draw_play_points_box(canvas, hud.points_phase, hud.points_timer, hud.points, hud.total);
         return;
     }
     if (!mine.used || mine.state <= Name2State::load) {
-        cover(canvas, {1, 1, 1, 1}, 1); // the white held till the stage is in
+        name2_cover(canvas, {1, 1, 1, 1}, 1); // the white held till the stage is in
         return;
     }
     // the screen is one layout across the whole 640: it grows as one about the middle, no bigger than
@@ -460,7 +454,7 @@ void draw_name_entry2_screen(Canvas& canvas, const NameEntry2Hud& hud, float alp
     canvas.zoom = std::min(zoom, 1.0f);
     switch (mine.state) {
     case Name2State::intro:
-        draw_help_boxes(canvas, mine);
+        name2_help_boxes(canvas, mine);
         break;
     case Name2State::ready:
     case Name2State::typing:
@@ -485,11 +479,11 @@ void draw_name_entry2_screen(Canvas& canvas, const NameEntry2Hud& hud, float alp
     canvas.zoom = zoom;
     // in from white over a second; out to white over a second. decomp2: start_screen_fade 0x100, 0x101
     if (hud.loaded_steps < name2_white) {
-        cover(canvas, {1, 1, 1, 1}, 1.0f - static_cast<float>(hud.loaded_steps) / name2_white);
+        name2_cover(canvas, {1, 1, 1, 1}, 1.0f - static_cast<float>(hud.loaded_steps) / name2_white);
     }
     if (mine.state == Name2State::leaving) {
-        cover(canvas, {1, 1, 1, 1}, 1.0f - static_cast<float>(mine.timer) / name2_white);
+        name2_cover(canvas, {1, 1, 1, 1}, 1.0f - static_cast<float>(mine.timer) / name2_white);
     } else if (mine.state == Name2State::done) {
-        cover(canvas, {1, 1, 1, 1}, 1);
+        name2_cover(canvas, {1, 1, 1, 1}, 1);
     }
 }

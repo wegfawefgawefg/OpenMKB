@@ -115,6 +115,10 @@ void vk_destroy_pipelines(VulkanState& vk) {
         vkDestroyPipeline(vk.device, pipeline, nullptr);
         pipeline = VK_NULL_HANDLE;
     }
+    for (VkPipeline& pipeline : vk.mask_pipelines) {
+        vkDestroyPipeline(vk.device, pipeline, nullptr);
+        pipeline = VK_NULL_HANDLE;
+    }
 }
 
 void vk_destroy_shading(VulkanState& vk) {
@@ -326,6 +330,10 @@ PipelineKey vk_shape_key(const ModelShape& shape, const ModelDraw& draw, bool mi
         key.src = Factor::src_alpha;
         key.dst = Factor::inv_src_alpha;
     }
+    if (draw.blends) {
+        key.src = Factor::src_alpha;
+        key.dst = Factor::inv_src_alpha;
+    }
     if (draw.adds) {
         key.src = Factor::one;
         key.dst = Factor::one;
@@ -439,6 +447,36 @@ VkPipeline vk_quad_pipeline(VulkanState& vk, SpriteBlend blend, bool depth_test)
     key.cull = Cull::none;
     key.depth_test = depth_test;
     key.depth_write = false;
+    const VkVertexInputBindingDescription binding{0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX};
+    const VkVertexInputAttributeDescription attributes[] = {
+        {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, position)},
+        {1, 0, VK_FORMAT_R32G32_SFLOAT, offsetof(QuadVertex, uv)},
+        {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, colour)},
+        {3, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, bend_uv)},
+        {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, bend_row0)},
+        {5, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, bend_row1)},
+    };
+    VkPipelineVertexInputStateCreateInfo input{VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
+    input.vertexBindingDescriptionCount = 1;
+    input.pVertexBindingDescriptions = &binding;
+    input.vertexAttributeDescriptionCount = 6;
+    input.pVertexAttributeDescriptions = attributes;
+    const VkShaderModule frag = samples_now(vk) != VK_SAMPLE_COUNT_1_BIT ? vk.quad_frag_samples : vk.quad_frag;
+    pipeline = make_pipeline(vk, vk.quad_vert, frag, input, pass_now(vk), samples_now(vk), key);
+    return pipeline;
+}
+
+VkPipeline vk_mask_pipeline(VulkanState& vk) {
+    VkPipeline& pipeline = vk.mask_pipelines[one_sample(vk) ? 1 : 0];
+    if (pipeline) {
+        return pipeline;
+    }
+    PipelineKey key; // GX_BL_ZERO, GX_BL_ONE: the colour stays
+    key.src = Factor::zero;
+    key.dst = Factor::one;
+    key.cull = Cull::none;
+    key.depth_always = true;
+    key.depth_write = true;
     const VkVertexInputBindingDescription binding{0, sizeof(QuadVertex), VK_VERTEX_INPUT_RATE_VERTEX};
     const VkVertexInputAttributeDescription attributes[] = {
         {0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, offsetof(QuadVertex, position)},

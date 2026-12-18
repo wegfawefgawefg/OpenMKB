@@ -114,11 +114,16 @@ static void play_cue(Audio& audio, DogfightSounds& sounds, const World& world, c
     }
 }
 
-// decomp2: dogfight_pick_winners: one song for everyone, won if anyone playing won
+// decomp2: dogfight_pick_winners: one song for everyone, won if anyone playing won. dogfight_round_over runs it
+// 60 steps after the fight in Survival, 360 in the normal game (the scores' board at 60); ours' TIME UP holds
+// 180 before its board, so Survival's comes under TIME UP
 static int song(const World& world) {
     const Dogfight& fight = world.dogfight;
     const int jingle_at = world.dogfight_rules.survival ? 60 : 360; // steps after the fight
-    if (fight.phase != DogfightPhase::results || fight.steps + dogfight_end_steps < jingle_at) {
+    const int after = fight.phase == DogfightPhase::time_up   ? fight.steps
+                      : fight.phase == DogfightPhase::results ? fight.steps + dogfight_end_steps
+                                                              : -1;
+    if (after < jingle_at) {
         return dogfight_song;
     }
     for (int i = 0; i < max_players; ++i) {

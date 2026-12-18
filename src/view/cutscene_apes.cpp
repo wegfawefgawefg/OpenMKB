@@ -317,7 +317,8 @@ static void draw_scene_ball(const Cutscene& cutscene, const SceneObject& object,
     draw_ball2(balls, look, ball2_play, scene, cutscene_shell(cutscene));
 }
 
-// decomp2: scnplay_draw_obj SCNOBJ_PARTS: the ape's part model of that name (common 90 if it has
+// decomp2: scnplay_draw_obj SCNOBJ_PARTS: the ape's part model whose name holds that name, as
+// fn_1_10F79C finds it (HIHI_FRGPROP for PROP; common 90 if it has
 // none) at the joint
 static void draw_part(const Cutscene& cutscene, const SceneObject& object, const CutsceneObject& made, float frame,
                       Scene& scene) {
@@ -326,12 +327,8 @@ static void draw_part(const Cutscene& cutscene, const SceneObject& object, const
         return;
     }
     const ApeCharacter& files = cutscene.characters[static_cast<std::size_t>(owner.character)].files;
-    ModelId model = -1;
-    for (std::size_t i = 0; i < files.model_names.size() && files.first >= 0; ++i) {
-        if (files.model_names[i] == object.name) {
-            model = files.first + static_cast<int>(i);
-        }
-    }
+    const int named = files.first >= 0 ? ape_model_named(files, object.name.c_str()) : -1;
+    ModelId model = named >= 0 ? files.first + named : -1;
     if (model < 0) {
         if (cutscene.common_first < 0) {
             return;

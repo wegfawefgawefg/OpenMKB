@@ -52,6 +52,22 @@ static void snap_camera(NameEntry2Player& mine) {
     mine.look = mine.look_to;
 }
 
+void aim_name2(NameEntry2Player& mine, int shot, int frames) {
+    aim(mine, shot, frames);
+}
+void move_name2_camera(NameEntry2Player& mine) {
+    move_camera(mine);
+}
+void snap_name2_camera(NameEntry2Player& mine) {
+    snap_camera(mine);
+}
+Vec3 name2_shot_eye(int shot) {
+    return shot_eyes[shot];
+}
+Vec3 name2_shot_look(int shot) {
+    return shot_looks[shot];
+}
+
 // the icon by a row: 0 none, 1 an Extra, 2 Master, 3 Master's Extra. decomp2: courseFlags 8, 0x10, 0x800000
 static std::uint8_t course_icon(Course course) {
     switch (course) {
@@ -72,12 +88,14 @@ static std::uint32_t pressed(const World& world, int player) {
     return world.players[player].input.held & ~world.players[player].last_input.held;
 }
 
+std::uint32_t name2_pressed(const World& world, int player) {
+    return pressed(world, player);
+}
+
 void start_name_entry2(World& world, bool story) {
     std::memset(&world.names2, 0, sizeof world.names2);
     world.names2.story = story ? 1 : 0;
     world.game = Game::two;
-    world.stage = name2_stage;
-    world.started_stage = 0;
     world.screen = Screen::stage;
     world.end = StageEnd::name_entry2;
     world.end_steps = 0;
@@ -127,6 +145,11 @@ static void set_up(NameEntry2Player& mine) {
     mine.timer = static_cast<std::int16_t>(mine.rank == 0 ? fps * 5 : 0);
 }
 
+// the party ranking's step for a player: its own states first. decomp2: fn_1_11F024
+static bool party_step(World& world, int player, NameEntry2Player& mine) {
+    return world.names2.party != 0 && step_party_player(world, player, mine);
+}
+
 // decomp2: g_nameentry2_init: whoever took a place; with none, on as without a name entry
 static void ask(World& world) {
     NameEntry2& names = world.names2;
@@ -147,10 +170,13 @@ static void ask(World& world) {
         any = any || mine.rank != 0;
     }
     // decomp2: Story's goes on to the board with no place (state 6, five seconds); Challenge's doesn't
-    if (!any && !names.story) {
+    if (!any && !names.story && names.party == 0) {
+        world.started_stage = world.stage; // the stage before stays under the results
         set_end(world, StageEnd::results);
         return;
     }
+    world.stage = name2_stage;
+    world.started_stage = 0;
     names.players[0].state = Name2State::load;
     for (NameEntry2Player& mine : names.players) {
         mine.state = Name2State::load;
@@ -186,7 +212,7 @@ static void intro(World& world, int player, NameEntry2Player& mine) {
         snap_camera(mine);
         aim(mine, 2, 54);
     }
-    if (t > 4 * fps && t < 294) {
+    if (t > 4 * fps && t < 294 && world.names2.party == 0) {
         move_camera(mine);
     }
     if (t == 4 * fps) {
@@ -237,6 +263,11 @@ static void step_player(World& world, int player, NameEntry2Player& mine) {
     mine.steps = static_cast<std::uint16_t>(mine.steps + 1);
     step_name2_balls(mine);
     step_name2_apes(mine);
+    if (party_step(world, player, mine)) {
+        mine.face_b = static_cast<std::uint8_t>(mine.steps % 10 == 0 ? (mine.face_b + 1) % 6 : mine.face_b);
+        mine.face_a = static_cast<std::uint8_t>(mine.steps % 10 == 0 ? (mine.face_a + 1) % 6 : mine.face_a);
+        return;
+    }
     switch (mine.state) {
     case Name2State::start:
         mine.eye = shot_eyes[0];
@@ -332,17 +363,29 @@ static void step_player(World& world, int player, NameEntry2Player& mine) {
     }
 }
 
+// decomp2: smd_game_over_tick: 0x240 at 90 left (the white, black and letters are drawn from the timer)
+static void step_game_over(World& world) {
+    NameEntry2& names = world.names2;
+    if (names.points_timer == name2_over_sound) {
+        name2_sound(world, 0, 0x240);
+    }
+    names.points_timer = static_cast<std::uint16_t>(names.points_timer > 0 ? names.points_timer - 1 : 0);
+    if (names.points_timer > 0) {
+        return;
+    }
+    // decomp2: smd_game_over_point_init. ours: the play points for any party (the original's only alone)
+    names.points = 2;
+    names.points_timer = name2_points_steps;
+}
+
 // decomp2: smd_game_over_point_init/tick, g_playpoint_or_gift_msg_disp: the box on black, A closes it
 static void step_points(World& world) {
     NameEntry2& names = world.names2;
-    names.points_timer = static_cast<std::uint16_t>(names.points_timer > 0 ? names.points_timer - 1 : 0);
     if (names.points == 1) {
-        if (names.points_timer == 0) {
-            names.points = 2;
-            names.points_timer = name2_points_steps;
-        }
+        step_game_over(world);
         return;
     }
+    names.points_timer = static_cast<std::uint16_t>(names.points_timer > 0 ? names.points_timer - 1 : 0);
     bool a = false;
     for (int i = 0; i < max_players; ++i) {
         a = a || (plays(world.players[i]) && (pressed(world, i) & button_a));
@@ -393,16 +436,22 @@ void step_name_entry2(World& world, const Stage& stage) {
     if (!all_done) {
         return;
     }
-    // decomp2: fn_1_11C5E4, then the play points (with no card to save to)
+    if (names.party != 0) {
+        end_party_ranking(world);
+        return;
+    }
+    // decomp2: smd_game_nameentry_tick to smd_game_over_init (Story's too: dmd_scen_nameentry_main's 0x3F),
+    // fn_1_11C5E4 ending the name entry. Then the play points, with no card to save to
     names.points = 1;
-    names.points_timer = name2_points_black;
+    names.points_timer = name2_over_steps;
 }
 
 bool name_entry2_is_sound(const NameEntry2& names) {
-    bool sound = names.story <= 1 && names.loaded <= 1 && names.points <= 2 &&
+    bool sound = names.story <= 1 && names.loaded <= 1 && names.points <= 2 && names.party <= 32 &&
+                 names.lead <= party_ranking_lead && names.alone <= 1 &&
                  names.points_timer <= name2_points_steps;
     for (const NameEntry2Player& mine : names.players) {
-        sound = sound && mine.state <= Name2State::done && mine.cursor >= 0 && mine.cursor <= name2_length &&
+        sound = sound && mine.state <= Name2State::party_slide && mine.cursor >= 0 && mine.cursor <= name2_length &&
                 mine.rank <= 5 && mine.course <= 3 && mine.call_mode <= 2 && mine.face_a < 6 && mine.face_b < 6 &&
                 mine.turning >= -1 && mine.turning <= 1 && mine.stepped >= -1 && mine.stepped <= 1;
         for (int i = 0; i < 5; ++i) {

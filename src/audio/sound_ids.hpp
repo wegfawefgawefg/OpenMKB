@@ -4,6 +4,7 @@
 
 inline constexpr int sound_game2_flag = 0x1000;
 inline constexpr int sound_fx_flag = 0x2000; // a bank's effect by its own number, not an id
+inline constexpr int sound_row_flag = 1 << 16; // a row of the table by its place, not an id (SoundReq)
 // game 2's Monkey Baseball and Monkey Tennis number their banks' effects on their own
 inline constexpr int sound_series_shift = 14;
 inline constexpr int sound_bball_flag = 1 << sound_series_shift;
@@ -83,6 +84,13 @@ constexpr SoundId sound1(int id) {
 }
 constexpr SoundId sound2(int id) {
     return static_cast<SoundId>(id | sound_game2_flag);
+}
+// decomp: SoundReq takes a row of g_soundDesc: a monkey's own voice whoever is playing
+constexpr SoundId sound_row1(int row) {
+    return static_cast<SoundId>(row | sound_row_flag);
+}
+constexpr SoundId sound_row2(int row) {
+    return static_cast<SoundId>(row | sound_row_flag | sound_game2_flag);
 }
 constexpr SoundId sound_fx1(int fx) {
     return static_cast<SoundId>(fx | sound_fx_flag);

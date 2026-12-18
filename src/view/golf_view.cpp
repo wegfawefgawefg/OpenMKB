@@ -1,5 +1,6 @@
 // decomp: golf_draw_views (the mini map), golf_camera_top_view
 #include "view/golf_view.hpp"
+#include "view/draw.hpp"
 
 #include "formats/model.hpp"
 #include "math/mtx.hpp"
@@ -66,10 +67,52 @@ bool golf_club_at(const World& world, int ball, Mtx& at) {
 // high enough that the hole looks flat
 static constexpr float map_height = 1000;
 
-void draw_golf_map(const StageView& stage_view, const Stage& stage, const World& last,
+// what the map shows: its middle and how far up and down from it. Game 1's is the hole's middle;
+// game 2's the farthest pair of everyone's balls and the cup, 1.2 times their distance across, 100 at
+// least, else the hole's reach. decomp: golf_draw_views; decomp2: golf_camera_top_view, golf_players_span
+void golf_map_area(const World& world, Vec3& middle, float& half) {
+    const Golf& golf = world.golf;
+    if (golf.game != Game::two) {
+        middle = golf.middle;
+        half = golf_map_half_height * golf_map_reach(golf) / golf_map_scale;
+        return;
+    }
+    float span = 0;
+    middle = {0, 0, 0};
+    bool any = false;
+    for (int i = 0; i < max_players; ++i) {
+        if (!world.players[i].here || !golf.golfers[i].in) {
+            continue;
+        }
+        any = true;
+        const Vec3 a = world.balls[i].pos;
+        const float to_cup = length(a - golf.cup);
+        if (to_cup > span) {
+            span = to_cup;
+            middle = (golf.cup + a) * 0.5f;
+        }
+        for (int j = 0; j < i; ++j) {
+            if (!world.players[j].here || !golf.golfers[j].in) {
+                continue;
+            }
+            const float apart = length(a - world.balls[j].pos);
+            if (apart > span) {
+                span = apart;
+                middle = (world.balls[j].pos + a) * 0.5f;
+            }
+        }
+    }
+    span *= 1.2f;
+    if (!any) {
+        middle = golf.middle;
+        span = golf.radius;
+    }
+    half = std::max(span, 100.0f) / 2;
+}
+
+void draw_golf_map(const StageView& stage_view, const Stage2View* stage2, const Stage& stage, const World& last,
                    const World& world, float part, float aspect, float zoom, const Scene& under,
                    Scene& map) {
-    const Golf& golf = world.golf;
     // the top right of the 640 x 480 screen inside the map's frame, at the right edge of a wide one
     const float width = aspect * under.rect[2] / under.rect[3] * 1000;
     const SpriteFrame frame = sprite_frame(static_cast<int>(width), 1000);
@@ -84,15 +127,23 @@ void draw_golf_map(const StageView& stage_view, const Stage& stage, const World&
     map.ambient = under.ambient;
     map.lights = under.lights;
     // straight down on the hole, x to the right and z down the screen
-    const float r = golf_map_half_height * golf_map_reach(golf) / golf_map_scale;
-    map.fov_y = 2 * std::atan(r / map_height) * 180 / 3.14159265f;
+    Vec3 middle;
+    float half = 0;
+    golf_map_area(world, middle, half);
+    map.fov_y = 2 * std::atan(half / map_height) * 180 / 3.14159265f;
     map.near_z = map_height / 2;
     map.far_z = map_height * 2;
     Mtx camera = identity();
     rotate_x(camera, 0x4000);
-    translate(camera, -(golf.middle + Vec3{0, map_height, 0}));
+    translate(camera, -(middle + Vec3{0, map_height, 0}));
     map.camera = camera;
-    draw_stage(stage_view, stage, last, world, identity(), part, map);
+    // the map is the stage alone over the player's view, uncleared: from so high (game 1 0.4 up
+    // over the hole drawn at 1/2250, game 2 9000 up) the background draws nothing there, and
+    // Dolphin shows the view's sky and trees around the hole in both games
+    const std::size_t background = stage2 ? draw_stage2(*stage2, stage, last, world, identity(), part, map)
+                                          : draw_stage(stage_view, stage, last, world, identity(), part, map);
+    map.models.erase(map.models.begin(), map.models.begin() + static_cast<std::ptrdiff_t>(background));
+    map.clear = false;
     map.fog.on = false; // it is far off only to look flat
 }
 
@@ -157,6 +208,44 @@ void draw_golf_flag(const World& world, int player, ModelId models, Scene& scene
     draw.colour = {1, 1, 1, alpha};
 }
 
+// decomp: golf_draw (the aim arrow): m_golf.gma's GUIDE_ARROW_HEAD ahead of the ball, sliding out along the
+// aim, its colour and speed by the club. The alpha it is given wraps in the material's byte, but Dolphin
+// shows it solid every frame, so it is drawn solid
+void draw_golf_aim_arrow(const World& world, int player, ModelId models, Scene& scene) {
+    const Golf& golf = world.golf;
+    if (models < 0 || golf.game != Game::one || golf.phase != GolfPhase::play || player < 0 ||
+        player >= max_players) {
+        return;
+    }
+    const int watched = watched_golfer(world, player);
+    const Golfer& golfer = golf.golfers[static_cast<std::size_t>(watched)];
+    if (golfer.state != GolferState::aim || golfer.camera != GolfCamera::behind) {
+        return;
+    }
+    struct Look {
+        float reach;
+        int period;
+        Colour colour;
+    };
+    static constexpr Look looks[4] = {
+        {0.4f, 60, {0.6f, 0.6f, 1, 1}},
+        {0.6f, 50, {0.4f, 1, 0.4f, 1}},
+        {0.8f, 40, {1, 0.7f, 0, 1}},
+        {1.5f, 30, {1, 0, 0, 1}},
+    };
+    const Look& look = looks[std::min<int>(golfer.club, 3)];
+    const float phase = static_cast<float>(world.tick % static_cast<std::uint32_t>(look.period)) /
+                        static_cast<float>(look.period);
+    Mtx m = translation(world.balls[static_cast<std::size_t>(watched)].pos);
+    rotate_y(m, golfer.yaw);
+    translate(m, {0, 0, -0.5f - look.reach * phase});
+    ModelDraw& draw = scene.models.emplace_back();
+    draw.model = models + golf_aim_arrow_model;
+    draw.transform = m;
+    draw.sort = Sort::translucent;
+    draw.colour = look.colour;
+}
+
 static void add_dot(Scene& scene, ModelId model, const Mtx& transform, float alpha) {
     ModelDraw& draw = scene.models.emplace_back();
     draw.model = model;
@@ -199,4 +288,54 @@ void draw_golf_path(const World& world, const Stage& stage, int player, ModelId 
         scale(m, {5.0f, 5.0f, 5.0f});
         add_dot(scene, dot, m, 0.9f);
     }
+}
+
+PlayCamera golf_circle_camera(const StageView& place, std::uint32_t tick) {
+    PlayCamera camera{};
+    Mtx m = translation(place.middle);
+    rotate_y(m, static_cast<int>(tick << 6));
+    rotate_z(m, 0x1000);
+    camera.eye = transform_point(m, {place.radius, 0, 0});
+    camera.look_at = place.middle;
+    const Vec3 way = camera.look_at - camera.eye;
+    camera.rot.y = static_cast<Angle>(arc_tangent(way.x, way.z) - 0x8000);
+    camera.rot.x = arc_tangent(way.y, square_root(sum_of_squares(way.x, way.z)));
+    camera.rot.z = 0;
+    return camera;
+}
+
+// game 2's wind arrow: m_golf.gma's 23 just past the near plane at 65, 250 of the screen (stretched with
+// it), leaning back a little from the camera, turned to the wind; red, yellow or cyan by its speed.
+// decomp2: golf_draw_wind, golf_screen_to_view
+void draw_golf_wind2(const World& world, int player, ModelId models, float aspect, Scene& scene) {
+    const Golf& golf = world.golf;
+    if (models < 0 || player < 0 || player >= max_players || golf.game != Game::two || golf.phase != GolfPhase::play ||
+        golf.wind_speed < 0.001f) {
+        return;
+    }
+    const Golfer& golfer = golf.golfers[static_cast<std::size_t>(watched_golfer(world, player))];
+    if (!golfer.in || golfer.state >= GolferState::out) {
+        return;
+    }
+    const float depth = 0.1f + scene.near_z;
+    const float unit = depth * std::tan(scene.fov_y * 3.14159265f / 360) / 240;
+    const Vec3 spot = {(65.0f / 320 - 1) * 240 * aspect * unit, (240 - 250) * unit, -depth};
+    const int yaw = world.players[player].camera.rot.y + 0x2000;
+    Mtx place = translation(inverse_point(scene.camera, spot));
+    rotate_y(place, yaw);
+    rotate_x(place, 0x800);
+    rotate_y(place, -yaw);
+    rotate_y(place, golf.wind_angle);
+    const float size = scene.fov_y / 60;
+    if (scene.near_z > 0.9f) {
+        scale(place, {0.165f * size, 0.825f * size, 0.165f * size});
+    } else {
+        scale(place, {0.03f * size, 0.15f * size, 0.03f * size});
+    }
+    translate(place, {0, 0.0125f, 1.187f});
+    ModelDraw& arrow = add_model(scene, models + 23, place, Sort::none);
+    arrow.fog = false;
+    arrow.colour = golf.wind_speed > 6.666666f   ? Colour{1, 0.5f, 0.5f, 1}
+                   : golf.wind_speed > 3.333333f ? Colour{1, 1, 0.5f, 1}
+                                                 : Colour{0.5f, 1, 1, 1};
 }

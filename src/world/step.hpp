@@ -107,6 +107,8 @@ inline bool banana_taken(const World& world, int index) {
 // stage_end.cpp: from the last floor to the next, falls, the course's end
 void step_stage_end(World& world);
 void next_floor(World& world);
+// the course goes on to an ending, Extra or the results after this floor's goal
+bool last_floor(const World& world);
 // where a finished course goes on to, Course::none for nowhere
 Course extra_course(const CourseRun& run);
 

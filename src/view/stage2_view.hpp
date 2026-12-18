@@ -12,6 +12,7 @@
 #include "view/theme2_sea.hpp"
 #include "view/theme2_space.hpp"
 #include "view/theme2_whale.hpp"
+#include "view/wormhole_view.hpp"
 #include "world/world.hpp"
 
 #include <array>
@@ -31,16 +32,38 @@ struct JungleWater {
     float bend[2] = {0, 0};          // texels a bend's step: GX's indirect matrix
 };
 
+// game 2: common model 35 at a place in a group, scaled and coloured by keyframes going round its own
+// loop (decomp2: StageUnkA0, Stage 0x9C of each group). Read by the view alone
+struct StageGenerator {
+    int group = 0;
+    float loop_start = 0, loop_end = 0; // seconds
+    Vec3 pos;
+    Angles rot;
+    std::vector<Keyframe> scale_x, scale_y, scale_z, red, green, blue, alpha;
+};
+
+// a reflective model in a group, drawn only by the flat mirror (decomp2: StageMirror, a group's 0x84
+// list). Read by the view alone
+struct StageMirror2 {
+    int group = 0;
+    std::string name;
+};
+
 struct Stage2View {
     StageView base;     // as game 1's have it, but for the background
     int theme = 0;      // the world it is in
     ModelId first = -1; // of the stage's models, numbered as in its file
     ModelId switches[5] = {-1, -1, -1, -1, -1}; // by GroupMode
     PlaceModel wormhole;
+    WormholeView wormholes; // what is seen through them
+    std::vector<StageGenerator> generators;
+    std::vector<StageMirror2> mirrors;
+    TextureId wavy_bump = no_texture; // common model 97's: what the wavy mirror's bend is drawn from
     bool background_has_sun = false; // some worlds' backgrounds are lit from elsewhere
     // the background alone, not the stage: Golf 2's state 0x2000 (golf_draw: background, apes, effects)
     bool background_only = false;
     Light background_sun;
+    Angle light_rot_x = 0, light_rot_y = 0; // its world's light, as turns (the hand-drawn shadows fall along it)
     std::vector<JungleWater> waters;
     std::map<std::string, std::vector<Mtx>> skins; // the skinned models' Model::rest_inverse, by name
     std::map<std::string, std::vector<int>> bone_parents; // and their Model::bone_parents
@@ -74,9 +97,23 @@ struct BackgroundPose2 {
 };
 BackgroundPose2 pose_background2(const BackgroundObject& object, float seconds);
 
+// generator_view.cpp: the stage file's generators (touches nothing but the disc)
+std::vector<StageGenerator> read_generators(const Disc& disc, int stage);
+// common model 35 at each generator, scaled and coloured by its keyframes
+void draw_generators(const Stage2View& view, const World& last, const World& world, float part, ModelId common,
+                     Scene& scene);
+
+// stage2_by_hand.cpp: the shadows five stages draw by hand (15, 229, 30, 263, 320)
+void draw_stage2_shadows(const Stage2View& view, const Stage& stage, const World& last, const World& world, float part,
+                         ModelId common, Scene& scene);
+// stage 348's see-through shells, ordered by the eye and the player's ball
+void draw_stage348_shells(const Stage2View& view, const Stage& stage, const World& last, const World& world,
+                          int player, float part, Scene& scene);
 // the models and light of a stage, in place of the last one's
 void load_stage2_view(Stage2View& view, const Disc& disc, const Stage& stage, Renderer& renderer);
 void free_stage2_view(Stage2View& view, Renderer& renderer);
+// switches with no model of their own get common model 92 (common: game 2's common model 0)
+void use_common_switches(Stage2View& view, ModelId common);
 // decomp2: bg_jun2_init
 void start_jungle_waters(Stage2View& view, const Stage& stage, const Renderer& renderer);
 // how a jungle water draws, if `object` is one: see-through ones sort as one and write no depth, and

@@ -62,7 +62,7 @@ void advanced_intro(World& world, const EndingMotions& motions) {
         aim.look_actor = 0;
         aim.look_joint = 0;
         aim.look_at = {0, 0, 0};
-        ending_sound(world, voices[actor.monkey & 3]);
+        ending_row(world, voices[actor.monkey & 3]);
         break;
     case 300:
         aim.eye_mode = 2;
@@ -94,7 +94,7 @@ void advanced_intro(World& world, const EndingMotions& motions) {
     case 64:
     case 57:
         if (actor.frame == frames >> 1) {
-            ending_sound(world, voices2[actor.monkey & 3]);
+            ending_row(world, voices2[actor.monkey & 3]);
         }
         if (actor.frame > frames - 0x10) {
             actor.ball = -1; // in pieces (the view's)
@@ -179,7 +179,7 @@ void advanced_end(World& world, const EndingMotions& motions) {
             aim.eye_mode = 3;
             aim.drag = 1;
             ending_sound(world, 0x232);
-            ending_sound(world, voices[actor.monkey & 3]);
+            ending_row(world, voices[actor.monkey & 3]);
         } else {
             ending.timer += 1;
         }
@@ -331,7 +331,7 @@ void expert_fall_banana(World& world) {
         for (int i = 0; i < 3; ++i) {
             ending.actors[i].next_motion = 8;
         }
-        ending_sound(world, voices[mine % 3]);
+        ending_row(world, voices[mine % 3]);
         clear_aim(aim);
         const Mtx at = actor_frame(ending.actors[mine % 3]);
         aim.eye_mode = 1;

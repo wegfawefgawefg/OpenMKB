@@ -51,6 +51,27 @@ void make_wave(float steps, inout vec3 position, inout vec3 normal) {
     normal = normalize(normal);
 }
 
+// Monkey Boat's water at a vertex: two sines along x and z and the whirlpools' dips under it, each
+// skipped once the sum is past 3 either way, then held to 3. decomp2: fn_14_14114, fn_14_23F98
+float boat_wave(Surface water, vec3 at) {
+    const float turn = 6.2831853 / 65536.0;
+    float y = 0.2 * (sin((water.layers[1].z + 65536.0 * at.x / 12.0) * turn) +
+                     sin((water.layers[1].z + 65536.0 * at.z / 12.0) * turn));
+    vec4 whirls[6] = vec4[6](water.place[0], water.place[1], water.bend_place[0], water.bend_place[1],
+                             water.bend_rows[0], water.bend_rows[1]);
+    float dip = 0.0;
+    for (int i = 0; i < min(int(water.layers[2].x), 6); ++i) {
+        if (dip > 3.0 || dip < -3.0) {
+            continue;
+        }
+        float far = length(whirls[i].xy - at.xz);
+        if (far < 5.5) { // VORTEX DIST
+            dip += whirls[i].z * (1.0 - far / 5.5);
+        }
+    }
+    return y + clamp(dip, -3.0, 3.0);
+}
+
 void main() {
     Draw draw = draws[shape.draw];
 
@@ -71,6 +92,10 @@ void main() {
     }
     if (shape.surface == 5u || shape.surface == 6u) { // Bonus Wave's
         make_wave(scenes[draw.scene].surfaces[draw.surface].light.w, position.xyz, normal.xyz);
+    }
+    if ((shape.surface == 32u || shape.surface == 33u) &&
+        scenes[draw.scene].surfaces[draw.surface].layers[1].w < 1.5) { // Monkey Boat's water
+        position.y += boat_wave(scenes[draw.scene].surfaces[draw.surface], position.xyz);
     }
     if (shape.surface == 23u) { // the paradise water, flattened; its normals as they were
         position.y = 0.0;

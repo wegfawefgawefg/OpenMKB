@@ -3,6 +3,7 @@
 #include "math/trig.hpp"
 #include "render/renderer.hpp"
 #include "render/sprite_frame.hpp"
+#include "screens/banners.hpp"
 #include "screens/player_badge.hpp"
 #include "screens/text.hpp"
 #include "screens/ui.hpp"
@@ -74,6 +75,11 @@ static constexpr int boa_item = 0x00;  // a to d: torpedo, whirlpool, whale, pow
 static constexpr int boa_goal = 0x17;
 static constexpr int boa_place = 0x18; // 1st to 8th
 static constexpr int boa_kmh = 0x23;
+static constexpr int boa_time_waku = 0x15;
+static constexpr int boa_time_bonus = 0x22;
+static constexpr int boa_lap_plate = 0x25;
+static constexpr int boa_bar_cap = 0x32;
+static constexpr int boa_fill_cap = 0x33;
 static constexpr int boa_power_waku = 0x2D;
 static constexpr int boa_power_bar = 0x31;
 static constexpr int boa_map_dot = 0x30;
@@ -94,28 +100,175 @@ static void draw_badge(Canvas& canvas, const World& world, int index, const Look
                       world.players[static_cast<std::size_t>(index)].ball_colour, look);
 }
 
-// decomp2: fn_14_1AED0: LAP n/laps, top left; the lap times under it
+// minutes;seconds<hundredths, as font 0x72 has them. decomp2: fn_14_123D0
+static std::string lap_time(int steps) {
+    const int seconds = steps / 60;
+    return print("%02d;%02d<%02d", seconds / 60, seconds % 60, steps % 60 * 1000 / 60 / 10);
+}
+
+static int count_people(const World& world) {
+    int people = 0;
+    for (const Boater& b : world.boat.boaters) {
+        people += !b.out && !b.cpu;
+    }
+    return people;
+}
+
+static bool is_whole(const BoatHud& hud) {
+    return hud.canvas.rect[2] > 0.75f && hud.canvas.rect[3] > 0.75f;
+}
+
+// one lap's plate, its number and time. decomp2: fn_14_1C95C, fn_14_1CBBC
+static void draw_lap_row(BoatHud& hud, float y, int lap, int steps, bool current) {
+    Look plate = at(hud, 16, y, Align::left_top);
+    plate.colour = current ? rgb(0x00, 0x60, 0xFF) : rgb(0xB4, 0xC8, 0xF0);
+    draw_bitmap(hud.canvas, boa(boa_lap_plate), plate);
+    Look number = at(hud, 28, y + 12, Align::centre);
+    number.scale_x *= lap > 9 ? 0.7f : 1;
+    draw_text(hud.canvas, Font::boat2_num, print("%d", lap), number);
+    draw_text(hud.canvas, Font::boat2_num, lap_time(steps), at(hud, 43, y + 4, Align::left_top));
+}
+
+// decomp2: fn_14_1AED0: LAP n:laps top left; alone the last five laps' times under it (fn_14_1C824), else this
+// lap's in a whole-width view (fn_14_1CBBC)
 static void draw_laps(BoatHud& hud, const World& world, int player) {
     const BoatRace& race = world.boat;
     const Boater& b = race.boaters[static_cast<std::size_t>(player)];
-    Look badge = at(hud, 16, 14, Align::left_top);
-    draw_badge(hud.canvas, world, player, badge);
-    const int lap = std::min(b.lap + 1, static_cast<int>(race.laps));
-    words(hud, "LAP " + print("%d/%d", lap, race.laps), 56, 14, Align::left_top, ui_dull, 1.1f);
-    const int now = b.finished ? b.race_steps : race.steps - b.lap_start;
-    words(hud, time_text(race.phase == BoatPhase::race || b.finished ? now : 0), 16, 44, Align::left_top, ui_dull, 0.9f);
+    const int laps = race.laps;
+    draw_text(hud.canvas, Font::asc2_16x16, "LAP", at(hud, 16, 24, Align::left_top));
+    const float after = 16 + text_width(Font::asc2_16x16, "LAP") + (laps < 10 ? -12.0f : 3.0f);
+    const int lap = std::min(b.lap + 1, laps); // the original's, from 1
+    draw_text(hud.canvas, Font::boat2_lap_num, print("%2d:%d", lap, laps), at(hud, after, 41, Align::left_bottom));
+    const int now = race.steps - b.lap_start; // held once the race is over
+    const auto steps_of = [&](int index) {
+        return index == b.lap && !b.finished ? now : b.lap_steps[static_cast<std::size_t>(index % boat_lap_times)];
+    };
+    if (count_people(world) == 1) {
+        const int first = std::max(lap - 5, 0);
+        for (int i = first; i < lap; ++i) {
+            draw_lap_row(hud, 44 + 26 * static_cast<float>(i - first), i + 1, steps_of(i), i == lap - 1);
+        }
+    } else if (hud.canvas.rect[2] > 0.75f) {
+        draw_lap_row(hud, 44, lap, steps_of(lap - 1), true);
+    }
 }
 
-// decomp2: fn_14_1B124, fn_14_1B550: the place and the speed, top right
+// decomp2: fn_14_1A918, fn_14_1ABB8: racing alone, the seconds left in their frame, top right
+static void draw_clock(BoatHud& hud, const World& world) {
+    if (count_people(world) != 1) {
+        return;
+    }
+    draw_bitmap(hud.canvas, boa(boa_time_waku), at(hud, -16, 16, Align::right_top));
+    Look digits = at(hud, -20, 21, Align::right_top);
+    digits.colour = rgb(0x5C, 0x3B, 0x1B);
+    draw_text(hud.canvas, Font::boat2_clock_num, print("%03d", world.boat.time_left / 60), digits);
+}
+
+// decomp2: fn_14_1B124, fn_14_1B3AC (the place, under the clock in a whole view), fn_14_1B550, fn_14_1B7BC
+// (the speed under it)
 static void draw_place(BoatHud& hud, const World& world, int player) {
+    static constexpr std::uint8_t place_colours[max_players][3] = {
+        {255, 62, 25}, {230, 152, 44}, {237, 199, 39}, {232, 236, 24},
+        {161, 236, 19}, {19, 236, 36}, {24, 230, 201}, {40, 113, 216},
+    };
     const Boater& b = world.boat.boaters[static_cast<std::size_t>(player)];
     const Ball& ball = world.balls[static_cast<std::size_t>(player)];
-    Look place = at(hud, -14, 8, Align::right_top, 0.7f);
-    draw_bitmap(hud.canvas, boa(boa_place + std::clamp(b.place - 1, 0, 7)), place);
-    const float speed = std::min(length(Vec3{ball.vel.x, 0, ball.vel.z}) * 134.21985f, 999.0f); // mph, as the English game
-    draw_bitmap(hud.canvas, boa(boa_kmh), at(hud, -14, 74, Align::right_top));
-    const float kmh = static_cast<float>(std::max(find_picture(hud.canvas, boa(boa_kmh)).width, 30));
-    words(hud, print("%d", static_cast<int>(speed)), -20 - kmh, 74, Align::right_top, ui_dull, 1.1f);
+    const float y = 16 + (is_whole(hud) ? 50.0f : 0.0f);
+    if (player < 4) {
+        static constexpr int colours[4] = {2, 1, 3, 0};
+        const char badge[2] = {static_cast<char>('1' + player + colours[player] * 4), 0};
+        draw_text(hud.canvas, Font::boat2_players, badge, at(hud, -16 - 70, y, Align::right_top));
+    } else {
+        draw_badge(hud.canvas, world, player, at(hud, -16 - 70, y, Align::right_top));
+    }
+    const int place = std::clamp(static_cast<int>(b.place), 1, max_players);
+    Look digit = at(hud, -16, y, Align::right_top);
+    digit.colour = rgb(place_colours[place - 1][0], place_colours[place - 1][1], place_colours[place - 1][2]);
+    draw_text(hud.canvas, Font::boat2_places, print("%d", place), digit);
+    // mph, as the English game
+    const float speed_y = 77 + (is_whole(hud) ? 40.0f : 0.0f);
+    const int speed = std::min(static_cast<int>(134.21985f * length(ball.vel)), 999);
+    draw_bitmap(hud.canvas, boa(boa_kmh), at(hud, -16 + 4, speed_y, Align::right_top));
+    draw_text(hud.canvas, Font::boat2_num, print("%3d", speed), at(hud, -16 + 4 - 34, speed_y, Align::right_top));
+}
+
+// a bar's three pieces: an end cap, the middle stretched, the other cap, leftward from x when `left`
+static void draw_bar(BoatHud& hud, int cap, int middle, float x, float y, float width, float tall, bool left,
+                     Colour colour) {
+    const auto put = [&](int picture, float px, float stretch, bool flip, bool right_end) {
+        Look look = at(hud, px, y, right_end ? Align::right_centre : Align::left_centre);
+        look.scale_x *= stretch;
+        look.scale_y *= tall;
+        look.flip_x = flip;
+        look.colour = colour;
+        draw_bitmap(hud.canvas, boa(picture), look);
+    };
+    const float middle_width = static_cast<float>(std::max(find_picture(hud.canvas, boa(middle)).width, 1));
+    if (left) {
+        put(cap, x, 1, false, true);
+        put(middle, x - 8, width / middle_width, false, true);
+        put(cap, x - 8 - width, 1, true, true);
+    } else {
+        put(cap, x, 1, true, false);
+        put(middle, x + 8, width / middle_width, false, false);
+        put(cap, x + 8 + width, 1, false, false);
+    }
+}
+
+// decomp2: fn_14_1B8C4, fn_14_1BD00, fn_14_1BF00, fn_14_1C37C, fn_14_1C5D0: two long frames at the view's
+// bottom middle, and a bar for each oar filling out from the middle with its stroke; full, it blinks
+static void draw_oar_bars(BoatHud& hud, const World& world, int player) {
+    const Boater& b = world.boat.boaters[static_cast<std::size_t>(player)];
+    const bool narrow = hud.canvas.rect[2] < 0.75f;
+    float width = narrow ? 80.0f : 224.0f;
+    const float tall = is_whole(hud) ? 1.0f : 0.75f;
+    if (hud.wide > 0) {
+        width *= 4.0f / 3.0f;
+    }
+    const float x = hud.width / 2;
+    const float y = hud.height - 16;
+    draw_bar(hud, boa_bar_cap, boa_power_waku, x, y, width, tall, false, {1, 1, 1, 1});
+    draw_bar(hud, boa_bar_cap, boa_power_waku, x, y, width, tall, true, {1, 1, 1, 1});
+    for (int side = 1; side <= 2; ++side) {
+        // the original keeps each bar's fill and lets it fall over 0.2 s; this has it from the stroke's timer
+        const float t = b.ape_timer;
+        float full = 0;
+        if (b.ape_motion == side) {
+            full = t < 35 + 0.4f * 60 ? (t > 35 ? 1 : t / 40) : std::max(1 - (t - 59) / 12, 0.0f);
+        }
+        if (full <= 0) {
+            continue;
+        }
+        const Colour colour = full < 1                    ? rgb(0xC8, 0xFF, 0xE6)
+                              : (world.tick & 2) != 0 ? rgb(0xC8, 0x28, 0x14)
+                                                      : rgb(0xFF, 0xFF, 0xB4);
+        draw_bar(hud, boa_fill_cap, boa_power_bar, x, y, width * full, tall, side == 1, colour);
+    }
+}
+
+// decomp2: fn_14_19CDC, fn_14_19DB0 (TIME BONUS, blinking 2 s), fn_14_19F48, fn_14_1A0E4 (FINAL LAP over it):
+// racing alone
+static void draw_bonus(BoatHud& hud, const World& world, int player) {
+    const BoatRace& race = world.boat;
+    const Boater& b = race.boaters[static_cast<std::size_t>(player)];
+    if (count_people(world) != 1 || b.cpu) {
+        return;
+    }
+    if (race.bonus_steps > 0 && (race.bonus_steps - 1) % 8 <= 4) {
+        draw_bitmap(hud.canvas, boa(boa_time_bonus), at(hud, hud.width / 2, 240, Align::centre, 1.5f));
+    }
+    if (b.popup_steps > 0 && b.lap > 0 && b.lap + 1 == race.laps && !b.finished) {
+        const int counter = b.popup_steps - 1;
+        if (counter % 8 <= 4) {
+            draw_bitmap(hud.canvas, boa(boa_time_bonus), at(hud, hud.width / 2, 216, Align::centre_top, 1.5f));
+        }
+        if (counter % 16 <= 8) {
+            Look words_look = at(hud, hud.width / 2, 216, Align::centre_bottom);
+            words_look.scale_x *= 0.48f;
+            words_look.scale_y *= 0.4f;
+            draw_text(hud.canvas, Font::asc2_72x64, "FINAL LAP", words_look);
+        }
+    }
 }
 
 // decomp2: fn_14_1CF24: the held items, the first large, bottom right
@@ -136,60 +289,86 @@ static void draw_items(BoatHud& hud, const World& world, int player) {
     }
 }
 
-// decomp2: fn_14_1B8C4, fn_14_1BF00: a bar for each oar that fills through the monkey's stroke
-static void draw_oar_bars(BoatHud& hud, const World& world, int player) {
-    const Boater& b = world.boat.boaters[static_cast<std::size_t>(player)];
-    const Picture frame = find_picture(hud.canvas, boa(boa_power_waku));
-    const float width = 100;
-    const float height = 14;
-    const float stretch_x = width / static_cast<float>(std::max(frame.width, 1));
-    const float stretch_y = height / static_cast<float>(std::max(frame.height, 1));
-    for (int side = 0; side < 2; ++side) {
-        const float x = side == 0 ? -width - 12 : 12;
-        Look look = at(hud, hud.width / 2 + x, -40, Align::left_top);
-        const bool stroking = b.ape_motion == side + 1;
-        const float full = stroking ? std::min(b.ape_timer / 35, 1.0f) : 0;
-        Look bar = look;
-        bar.colour = full >= 1 && (world.tick / 4) % 2 == 0 ? Colour{1, 1, 0.4f, 1} : Colour{1, 0.6f, 0.1f, 1};
-        const Picture fill = find_picture(hud.canvas, boa(boa_power_bar));
-        bar.scale_x = look.scale_x * full * width / static_cast<float>(std::max(fill.width, 1));
-        bar.scale_y = look.scale_y * height / static_cast<float>(std::max(fill.height, 1));
-        bar.flip_x = side == 0;
-        if (side == 0) {
-            bar.x = look.x + width * look.scale_x;
-            bar.align = Align::right_top;
+// decomp2: fn_14_19618, fn_14_19A14, fn_14_19BC8: the course's name (and the round's above it) from 0.5 s into
+// boat_ready for 2.1 s: it opens out over 0.5 s, wobbles, and folds away over its last 15 frames
+static void draw_course_name(BoatHud& hud, const World& world) {
+    const BoatRace& race = world.boat;
+    const int counter = race.phase_steps - (boat_intro_steps - 30 - 126);
+    if (counter <= 0 || counter > 126) {
+        return;
+    }
+    const int t = 126 - counter;
+    float opacity = 1, scale_x = 1, scale_y = 1;
+    if (t < 30) {
+        opacity = 0.03333f * static_cast<float>(t);
+        scale_x = sine(static_cast<Angle>(t * 0x222));
+    } else if (t < 60) {
+        scale_x = 1 - 0.2f * sine(static_cast<Angle>((t - 30) * 0x444));
+    } else if (counter <= 15) {
+        opacity = 0.06666f * static_cast<float>(counter);
+        scale_y = 0.06666f * static_cast<float>(counter);
+    }
+    // in a black border (textdraw_set_border): four black copies the text's scale off on the diagonals first
+    const auto put = [&](const std::string& text, float y, Colour colour, float size_x, float size_y) {
+        static constexpr float off_x[4] = {1, 1, -1, -1}, off_y[4] = {-1, 1, 1, -1};
+        const float squeeze = std::min(550 / (size_x * std::max(text_width(Font::asc2_72x64, text), 1.0f)), 1.0f);
+        const float sx = scale_x * size_x * static_cast<float>(static_cast<int>(100 * squeeze)) / 100;
+        const float sy = scale_y * size_y;
+        for (int i = 0; i <= 4; ++i) {
+            const bool border = i < 4;
+            Look look = at(hud, hud.width / 2 + (border ? sx * off_x[i] : 0), y + (border ? sy * off_y[i] : 0),
+                           Align::centre);
+            look.scale_x *= sx;
+            look.scale_y *= sy;
+            look.colour = border ? Colour{0, 0, 0, 1} : colour;
+            look.colour.a = opacity;
+            draw_text(hud.canvas, Font::asc2_72x64, text, look);
         }
-        if (full > 0) {
-            draw_bitmap(hud.canvas, boa(boa_power_bar), bar);
-        }
-        look.flip_x = side == 0;
-        look.scale_x *= stretch_x;
-        look.scale_y *= stretch_y;
-        draw_bitmap(hud.canvas, boa(boa_power_waku), look);
-        words(hud, side == 0 ? "L" : "R", hud.width / 2 + x + (side == 0 ? -10 : width + 10), -40 + height / 2,
-              Align::centre, ui_dull, 0.8f);
+    };
+    const std::string name = boat_course_name(race.course);
+    put(name, 240, rgb(0xFF, 0xFF, 0x80), 0.7f, 1);
+    if (world.boat_rules.mode == BoatMode::grand_prix) {
+        const float offset = 24 + 0.5f * line_height(Font::asc2_72x64);
+        put(race.round + 1 == boat_courses ? std::string("FINAL ROUND") : print("ROUND %d", race.round + 1),
+            240 - offset, rgb(0x00, 0xC0, 0xFF), 0.5f, 0.5f);
     }
 }
 
-// decomp2: fn_14_19618 (the course's name), fn_14_1A5C8 (3, 2, 1), GO
+// decomp2: fn_14_1A5C8, fn_14_1A6EC: boat_go's 3, 2, 1: each second's digit comes in large and faint, holds,
+// then squashes away; GO 10 frames before the start (create_go_sprite)
 static void draw_start(BoatHud& hud, const World& world) {
     const BoatRace& race = world.boat;
     if (race.phase == BoatPhase::intro) {
-        if (world.boat_rules.mode == BoatMode::grand_prix) {
-            words(hud, race.round + 1 == boat_courses ? std::string("FINAL ROUND") : print("ROUND %d", race.round + 1),
-                  hud.width / 2, hud.height / 2 - 40, Align::centre, ui_bright, 1.4f);
-        }
-        words(hud, boat_course_name(race.course), hud.width / 2, hud.height / 2, Align::centre, ui_bright, 1.8f);
+        draw_course_name(hud, world);
         return;
     }
     if (race.phase == BoatPhase::ready) {
-        const int count = race.phase_steps / 60 + 1;
-        const float grow = 1 + static_cast<float>(race.phase_steps % 60) / 30;
-        words(hud, print("%d", count), hud.width / 2, hud.height / 2, Align::centre, ui_bright, 2.5f * grow);
+        const int digit = race.phase_steps / 60 + 1;
+        const int frame = race.phase_steps % 60;
+        float scale_x = 1, scale_y = 1, opacity = 1;
+        if (frame >= 30) {
+            const float t = static_cast<float>(frame - 30) / 60;
+            scale_x = scale_y = 1 + 1.5f * t;
+            opacity = 1 - t;
+        } else if (frame < 20) {
+            const float t = 0.05f * static_cast<float>(frame);
+            scale_x = t > 0 ? std::min(1 / t, 4.0f) : 1;
+            scale_y = opacity = t;
+        }
+        if (digit <= 3 && opacity > 0) {
+            Look look = at(hud, hud.width / 2 - 36 * scale_x, 240 - 32 * scale_y, Align::left_top);
+            look.scale_x *= scale_x;
+            look.scale_y *= scale_y;
+            look.colour.a = opacity;
+            draw_text(hud.canvas, Font::asc2_72x64, print("%d", digit), look);
+        }
+        if (race.phase_steps <= 10) {
+            draw_go_banner(hud.canvas, static_cast<float>(10 - race.phase_steps), true);
+        }
         return;
     }
-    if (race.phase == BoatPhase::race && race.steps < 60) {
-        words(hud, "GO!", hud.width / 2, hud.height / 2, Align::centre, ui_bright, 3);
+    if (race.phase == BoatPhase::race && race.steps < 50) {
+        draw_go_banner(hud.canvas, static_cast<float>(race.steps + 10), true);
     }
 }
 
@@ -213,7 +392,8 @@ static void draw_popups(BoatHud& hud, const World& world, int player) {
         }
         return;
     }
-    if (b.popup_steps > 0 && b.lap > 0) {
+    // decomp2: fn_14_1A1BC: with more than one player, the lap's time (alone, draw_bonus)
+    if (b.popup_steps > 0 && b.lap > 0 && count_people(world) != 1) {
         words(hud, time_text(b.lap_steps[(b.lap - 1) % boat_lap_times]), hud.width / 2, hud.height / 2 - 60,
               Align::centre, ui_bright, 1.4f);
         if (b.lap + 1 == race.laps) {
@@ -396,6 +576,7 @@ void draw_boat_hud(Canvas& canvas, const World& world, int player, float alpha) 
     }
     draw_map(hud, world, player);
     draw_laps(hud, world, player);
+    draw_clock(hud, world);
     draw_place(hud, world, player);
     if (!b.finished) {
         draw_items(hud, world, player);
@@ -404,6 +585,7 @@ void draw_boat_hud(Canvas& canvas, const World& world, int player, float alpha) 
         }
     }
     draw_popups(hud, world, player);
+    draw_bonus(hud, world, player);
     canvas.zoom_about = Zoom::corners;
     canvas.group_x = canvas.group_y = -1;
 }

@@ -108,6 +108,12 @@ void draw_staff_roll_screen(Canvas& canvas, const RollHud& hud, float alpha) {
     const float by = hud.roll - hud.last_roll;
     const float roll = by > -1 && by < 1 ? hud.last_roll + by * alpha : hud.roll;
     const float since = static_cast<float>(hud.goal_steps) + alpha;
+    // the middle words grow about the screen's middle, no bigger than at 100% (stage_hud.cpp's
+    // middle_words): about the corners, STAFF and READY at x 140 grew from the left edge
+    const float hud_zoom = canvas.zoom;
+    const Zoom hud_about = canvas.zoom_about;
+    canvas.zoom = std::min(hud_zoom, 1.0f);
+    canvas.zoom_about = Zoom::centre;
     draw_start(canvas, roll, hud.page);
     if (roll >= 0) {
         if (roll >= 2900 && roll < 2930 && !hud.goal) {
@@ -117,6 +123,8 @@ void draw_staff_roll_screen(Canvas& canvas, const RollHud& hud, float alpha) {
             draw_after_goal(canvas, hud, since);
         }
     }
+    canvas.zoom = hud_zoom;
+    canvas.zoom_about = hud_about;
     // the banana count, top left
     if (roll <= 3500 && (!hud.goal || since < 400)) {
         const float in = roll < -10 ? 0.0f : roll < 0 ? (10 + roll) / 10 : 1.0f;

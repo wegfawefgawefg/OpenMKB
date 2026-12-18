@@ -154,10 +154,16 @@ struct Golf {
     std::uint8_t match;   // game 2's match play: two players, hole by hole
     std::uint8_t match_over; // the hole it was decided on, or 0xFF
     std::uint8_t scene;      // the under-par scene is up
+    // game 1's hole-in-one replay: its pass (1 one view, 2 four), 0 when none. decomp: replayStep
+    std::uint8_t replay;
+    std::uint8_t replayer;     // whose shot it is
+    std::uint8_t replay_blend; // the four views come in and go out over 60. decomp: replayBlend
+    std::uint8_t pad;
     std::int32_t wind_angle; // game 2's: where it blows to. decomp2: golf_wind_angle
     float wind_speed;        // in metres a second. decomp2: golf_wind_velocity
     std::array<std::uint8_t, max_players> holes_won; // match play's
     std::array<Golfer, max_players> golfers;
+    Vec3 replay_way; // which way the replay's cup view looks from. decomp: cupViewDir
 };
 
 #if defined(__GNUC__)
@@ -222,6 +228,11 @@ float hud_distance2(const World& world, int player, bool& feet);
 float hud_height2(const World& world, int player, bool feet);
 
 void go_to(Golfer& golfer, GolferState state);
+int swing_steps(const Golfer& golfer); // from the swing's start to the club meeting the ball
+// a holed ball's float over the cup before it flies off. decomp: golf_ball_holed's wait
+inline int holed_fly_at(int strokes) {
+    return strokes == 1 ? 540 : 240;
+}
 void add_golf_cue(World& world, GolfCue cue, int player);
 void face(Ball& ball, Angle yaw); // the monkey
 
@@ -245,3 +256,13 @@ void knock_golf_balls(World& world);
 
 // golf_camera.cpp
 void step_golf_camera(World& world, const Stage& stage, int player);
+void step_replay_cameras(World& world, const Stage& stage); // the replay's other three views
+
+// golf_replay.cpp: game 1's hole-in-one replay, played wherever everyone watches the one golfer: alone or
+// taking turns (all at once nobody waits, so there is none)
+bool golf_replays(const World& world);
+void start_golf_replay(World& world, int player);
+void step_golf_replay(World& world, const Stage& stage, int player);
+bool golf_replay_hides(const World& world, int ball); // the others' balls are put away while it plays
+// where a replay view goes in its golfer's screen (x, y, width, height, of 1); 0 the golfer's own camera
+std::array<float, 4> golf_replay_rect(const Golf& golf, int view);

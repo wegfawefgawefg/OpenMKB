@@ -33,6 +33,7 @@ struct BuiltinReplay {
     int world = 0;           // game 2's: the header's byte 4 as it is (a story run's world)
     int floor = 0;
     int monkey = 0;
+    char player[4] = {};     // game 1's: the header's playerName, the run's initials
     float grade = 0;
     int stage_clock = 0;             // unk30: the stage's clock at the newest frame
     int clock_ahead = 0;             // unk18 - frameCount: the time left's clock at the newest frame

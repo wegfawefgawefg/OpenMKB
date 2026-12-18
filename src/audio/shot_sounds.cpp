@@ -103,12 +103,12 @@ void play_shot_sounds(Audio& audio, ShotSounds& sounds, const World& world, int 
     const MonkeyShot& shot = world.shot;
     const int course = shot.course < shot_courses ? shot.course : 0;
     // decomp2: sh_state_goal (0x4F), sh_state_lose (0x50), sh_state_boss (0x53); sh_state_result starts the
-    // course's song again
+    // course's song again. Each first stops what plays (fn_1_36140) and starts its own at 100 at once
     const int song = shot.phase == ShotPhase::end    ? clear_song
                      : shot.phase == ShotPhase::lose ? lose_song
                      : shot.phase == ShotPhase::boss ? boss_song
                                                      : course_songs[course];
-    audio_music(audio, Game::two, song, 0.5f);
+    audio_music(audio, Game::two, song, 0.0f);
     // the stop watch's five seconds have the song at half: only the first course's (0x4E), as the
     // original names it. decomp2: shooting_target.c (g_maybe_smth_with_music(0x4E, 50) at 5 s, 100 at the end)
     audio_music_duck(audio, shot.stop_steps > 0 && song == 0x4E ? 0.5f : 1.0f, 0.0f);

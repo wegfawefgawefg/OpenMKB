@@ -16,7 +16,7 @@ says little (`etc_0_43`), it is a guess or left alone.
   a while later.
 
 A few ids are in the tables but their recordings were left off the disc (the "SEGA" and title calls, "Player 1 wins" in
-game 1); they play nothing and are not listed. Seconds follow each name. `loop` goes on until `audio_stop`.
+game 1); they play nothing and are not listed (the full list: "Sounds asked for that play nothing" below). Seconds follow each name. `loop` goes on until `audio_stop`.
 
 ## The useful ones
 
@@ -117,6 +117,53 @@ Game 2's, by file. The stages' are 1 cave, 4 water, 6 nabe (the pot), 7 jungle, 
 123 s5_sng1, 124 s5_sng2, 125 s5_sng3, 126 s5_sng4, 127 s5_sng5, 128 s5_sng6, 129 s5_sng7, 130 s7_sng1, 131 s7_sng2,
 132 s7_sng3, 133 s7_sng4, 134 s7_sng5, 135 s7_sng6, 136 slast_sng1, 137 slast_sng2, 138 s8_sng1, 139 s8_sng2,
 140 s9_sng1, 141 s9_sng2, 142 s10_sng1, 143 s10_sng2, 144 s10_sng3, 145 s10_sng4, 146 s10_sng5
+
+## Sounds asked for that play nothing (audit11, 2026-12-17)
+
+The audio log now has a line for every request that comes to nothing: `sound N plays nothing: no row in game G's
+table` or `sound N plays nothing: effect F has no recording`. Swept by loading both tables and banks and listing every
+row whose effect has no recording (a local hook, not committed), then every id our code asks for against that list
+(sound1/sound2 numbers, the party games' tables, the cues).
+
+Rows whose effects have no recording (their MusyX macros have no start-sample command: a placeholder whose recording
+was taken out), by id:
+
+- Game 1: 0, 1, 33, 34, 73, 120, 125, 126, 129, 134, 135, 137, 192, 212, 216, 218-220, 224, 225, 227, 228, 233, 235,
+  237, 251, 261, 265, 266, 270, 271, 275, 279, 280, 283, 291, 292, 299, 315, 324, 325, 332, 453, 476-479, 571, 574.
+- Game 2: the same less 120-137, 216, plus 159-170, 242, 311-332, 336-343, 348-363, 498, 499, 585, 589, 594.
+
+What our code asks for out of those, and what the original does:
+
+| Id | Where | The original | Ours now |
+|---|---|---|---|
+| 0x21 (33) SND_SED_NAR_SEGA | both logos (adv.c submode_adv_logo_init_func, submode_adv_first_logo_init_func) | sndFXStart of effect 251 in allse, whose macro is only a setup and END: silence on both discs | the same: `sound 33 plays nothing: effect 251 has no recording` |
+| 0x22 (34) SND_SED_NAR_TITTLE1 | the title's banner (adv_skip_to_title, u_play_sound_0(0xA022)) | effect 256, the same empty macro: silence | the same |
+| Game 2's jingle pairs: 0x9F-0xAA (Bowling), 0x139 (Fight), 0x13E-0x14B (Golf), 0x150-0x157 (Billiards), 0x15C-0x160, 0x163, 0x16A/0x16B (Target), 0x164-0x167 (Race), 0x1F2/0x1F3 (logo) | game 2's party games | fn_1_3061C(left, right): not the table at all. sound_1E660 maps the left id to a song, 17-40 (bili_foul ... target_score_super, avlogo), started at 100 on a port of its own (g_SoftStreamStart_with_some_defaults_2); the game's own song goes on, turned down by the game | was silent (game 2's rows are empty); now `audio_jingle2` (jingles2.cpp): the song's two sides, unpacked once at load, played as two voices panned hard left and right at the song's own level on the music bus; audio_play sends any game 2 request of a pair's left id there and drops the right one. bili_lose and bili_win repeat in their headers and nothing in Billiards 2 stops them: ours repeats them too, from the header's loop place, till Billiards is left (audit14) |
+| 0xDC (220) | Race 2's item (mini_race_2.c u_play_sound_0(0xDC)) | an empty row in game 2 too: silence | the same |
+| 0x105 and the ending's other numbers | world/ending_actors.cpp, ending.cpp, ending_scenes.cpp, ending_house.cpp | ending.c calls SoundReq(row) for its voices and the house's sounds (0xB3, 0xE8, 0x105, 0x12F, 0xFC, 0x16B, 0x17B, 0x181, 0x185, 0x186, 0x188, 0x199, 0xEE, 0x102, 0x16D and the voice tables): a row of g_soundDesc, played as that row whoever is playing (row 0xB3 is AiAi's START1, id 31; row 0x105 is MeeMee's COLI1, id 23) | fixed (audit12): `ending_row` sends the row, audio_play plays it by its place (`sound_row1`). Before: `sound 179 plays nothing: no row in game 1's table`, `sound 261 plays nothing: effect 651 has no recording`, ids 232, 257, 363 ... (other sounds); after: `sound 31 starts (row 179, monkey 0)`, `sound 23 starts (row 261, monkey 1)` |
+
+### Rows sent as ids, and one game's sounds in the other (audit12, 2026-12-17)
+
+Swept: every SoundReq/SoundReqDirect in both decomps (they take a row of g_soundDesc; u_play_sound_0/1 and
+SoundReqID take an id, the row's last column, and pick the player's monkey's row among a voice's four), and every
+number our code sends, checked against both decomps' sound calls (a local script, not committed: a number in a game 1
+request that only game 2's code asks for, or the reverse, or that neither asks for). SoundReq is called only by game
+1's ending.c and credits.c, game 2's staff_roll.c and ending.c, and both test menus.
+
+| Where | The original | Ours was | Now |
+|---|---|---|---|
+| Game 1's ending, 26 calls | ending.c SoundReq(row) | the row asked as an id: nothing, or another sound | fixed: by row (table above) |
+| Game 1's staff roll: 0x8C, 0x8D, 8 | credits.c SoundReq: rows 140 (READY, id 4), 141 (GO, 5), 8 (the ball's bump, 105, which play_hit plays) | fixed earlier (1acdd73) | ok |
+| Game 2's staff roll: 8 on a letter hit (twice), 0x1F as a star is taken and at power 15 | staff_roll.c SoundReq(8), SoundReq(0x1F): row 8, the ball's bump (id 105); row 31, BALL_SEPCM_13 (no id) | ids 8 (the announcer's GOAL, 75 times in a 5000-step capture) and 31 (the monkey's START1 voice) | fixed: `roll2_row`; the log now has `sound 105 starts (row 8, monkey 0)`, `sound -1 starts (row 31, monkey 0)` |
+| Game 2's ending.c | SoundReq rows as game 1's, one higher | not ported: game 2's courses end in the staff roll | none |
+| Golf 2 and Billiards 2's gauge hum | game 1's gaugeSound/powerSound u_play_sound_1_dupe(0x115); game 2's mini_golf.c only ever stops gaugeSound, billiards 2 has none (its slidebar 0x38A at the stroke's start) | sound2(0x115) in game 2 | fixed: game 2 has none |
+| The rolling sound | SoundIcsReq: game 1's and game 2's icsVoices rows both play effects 248, 273, 274 | game 1's bank in every game | fixed: game 2's stages and Race 2 play game 2's bank |
+| The named ids (sound_ids.hpp) in game 2's stages | the same ids | game 1's rows | ok: every named id is the same row (name and effect) in both tables |
+
+Left as is: the ending's 0x46 (CONGRATULATIONS) is louder by 15, not 16 (its cue now has 4 bits of loudness; the
+original plays it at its usual, u_play_sound_0(0x46)). In a headless capture the game runs faster than 60 steps a
+second, so the hold-offs (wall-clock, audio.cpp) refuse sounds the original would play ("not started: too soon after
+the last of kind 16"): a capture's artifact, not the game's.
 
 ## Music sanity, 2026-12-09
 

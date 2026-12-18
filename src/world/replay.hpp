@@ -52,8 +52,11 @@ struct RunStep {
 #endif
 
 struct Replay {
+    std::uint8_t format = 0; // its file's: 4 has stage and epoch, 3 doesn't (read_replay works them out)
     std::uint32_t wire = 0; // net_wire_version of the build that played it
-    std::string sim;        // that build's sim_hash
+    std::string sim;        // that build's sim_hash: all of its simulation
+    std::string stage;      // its stage_hash: only stage play. A replay plays the same where this is the same
+    std::uint32_t epoch = 0; // its physics_epoch: the boards it goes on (physics_epoch.hpp)
     RunStart start{};
     std::int32_t result = 0; // what the run claims (run_result)
     std::vector<RunStep> steps;
@@ -92,6 +95,10 @@ bool run_played(const World& world, const World& after);
 
 // the board it belongs on: what was played and the rules that change how it plays ("s1-12.m1")
 std::string board_of(const Replay& replay, const RunWatch& watch);
+
+// an old build's (replay format 3, before replays kept a stage hash) stage hash, if its stage play is
+// this build's (replay_old.cpp); "" if not, or not known
+std::string old_build_stage(const std::string& sim);
 
 std::vector<std::uint8_t> replay_bytes(const Replay& replay);
 bool read_replay(const std::uint8_t* bytes, std::size_t size, Replay& replay, std::string& why);

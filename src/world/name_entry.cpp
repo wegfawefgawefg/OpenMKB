@@ -377,11 +377,9 @@ static void play(World& world, const Stage& stage) {
         }
         play_camera(world.players[ball.player].camera, stage, ball, row.camera != 0);
     }
+    // the clock out finishes the names as a goal does, with no time over (decomp: ev_name_entry_main 5)
     if (world.clock > 0) {
         world.clock -= 1;
-        if (world.clock == 0) {
-            add_cue(world, CueKind::time_over, 0, 0, {});
-        }
     }
     if (world.clock == 0 || !anyone_entering(world)) {
         finish_names(world);
@@ -481,26 +479,23 @@ void step_name_entry(World& world, const Stage& stage) {
                 names.counter = 97;
             }
             if (names.counter < 0) {
-                names.state = NameState::over;
+                names.state = NameState::over; // decomp: submode_game_over_init_func
                 names.steps = 0;
-                ending_sound(world, 0x240);
             }
         }
         roll_to_camera(world, stage);
         return;
     }
     case NameState::gone:
-        // decomp: submode_game_over_init_func/_main_func: 120 steps, 0x240 at 90 left
-        if (names.steps == 30) {
+    case NameState::over:
+        // decomp: submode_game_over_main_func: 120 steps, 0x240 with 90 left (its 31st)
+        if (names.steps == name_over_steps - 89) {
             ending_sound(world, 0x240);
         }
-        if (names.steps >= name_over_steps) {
-            leave_course(world);
+        if (names.state == NameState::over) {
+            step_buttons(world);
+            roll_to_camera(world, stage);
         }
-        return;
-    case NameState::over:
-        step_buttons(world);
-        roll_to_camera(world, stage);
         if (names.steps >= name_over_steps) {
             leave_course(world);
         }

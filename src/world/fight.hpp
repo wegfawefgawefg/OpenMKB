@@ -182,6 +182,8 @@ struct Fighter {
     std::uint8_t hit_stop;  // steps the ball and glove stand still after a hard punch
     std::uint8_t pad;
     std::uint16_t punched;  // up 48 a punch taken, down 1 a step: it steers worse meanwhile
+    std::uint16_t total;    // the KO points of the rounds before this one, to 9999
+    std::uint8_t pad2[2];
     Brain brain;
 };
 

@@ -5,6 +5,7 @@
 #include "screens/speech_box.hpp"
 #include "screens/text.hpp"
 #include "screens/ui.hpp"
+#include "world/course2.hpp"
 #include "world/step.hpp"
 
 #include <algorithm>
@@ -252,17 +253,60 @@ void follow_extra_intro(ScreenFade& fade, const World& before, const World& seen
     const bool was = before.screen == Screen::stage && before.end == StageEnd::extra_intro;
     const bool is = seen.screen == Screen::stage && seen.end == StageEnd::extra_intro;
     const Colour black = {0, 0, 0, 1};
-    if (is && !was) {
-        // decomp: start_screen_fade(FADE_IN|FADE_ABOVE_SPRITES, 0, 120)
+    // a course's last goal replay: 60 before its end, black over 61 and the song out over 60 (the A that cuts
+    // a replay short isn't taken there). decomp: submode_game_goal_replay_main_func; decomp2:
+    // smd_game_goal_replay_tick, Story's too where a world's scene follows
+    const int fade_at = seen.replay_steps - 60;
+    const bool replay = seen.screen == Screen::stage && seen.end == StageEnd::goal_replay;
+    const bool scene_next = story_stage_ends_world(seen);
+    if (replay && (last_floor(seen) || scene_next) && seen.end_steps == fade_at && fade_at > 0 &&
+        !(before.end == StageEnd::goal_replay && before.end_steps == fade_at)) {
+        start_screen_fade(fade, FadeKind::out, black, 61, true);
+    }
+    // Story's other goals: 15 before the replay's end (where the leader's A takes it), white over 16, the
+    // board's song coming in (stage_sounds.cpp); the board comes in from it over 30. decomp2:
+    // smd_game_goal_replay_tick, dmd_scen_return_init
+    const int left = seen.replay_steps - seen.end_steps;
+    const bool was_replay = before.screen == Screen::stage && before.end == StageEnd::goal_replay;
+    if (replay && seen.run.course == Course::story && !scene_next && left <= story_return_steps && left >= 0 &&
+        !(was_replay && before.replay_steps - before.end_steps <= story_return_steps)) {
+        start_screen_fade(fade, FadeKind::out, {1, 1, 1, 1}, story_return_steps + 1);
+    }
+    // what follows comes in from that black: game 1's ending with its song at once (its own 30 from black is
+    // ending_screen.cpp's; submode_game_ending_init_func), the results over 60 with theirs rising alongside
+    // (result_init's u_play_music(60, 3)), the staff roll over 30 (credits_init, ours when Cutscenes are off).
+    // The Extra intro's own is below
+    // (`before` is the replay's world up to the cut back, so the first steps of what follows are looked for)
+    const bool held = fade.kind == FadeKind::hold && seen.screen == Screen::stage && seen.end_steps <= 2;
+    const bool ending = held && seen.end == StageEnd::ending && seen.game == Game::one;
+    const bool after_replay = held && (seen.end == StageEnd::results || seen.end == StageEnd::staff_roll);
+    if (ending) {
+        fade.kind = FadeKind::none;
+        fade.timer = 0;
+        fade.music = false;
+    } else if (after_replay) {
+        const bool results = seen.end == StageEnd::results;
+        fade.music = results && fade.music;
+        start_screen_fade(fade, FadeKind::in, black, results ? 60 : 30);
+    }
+    // the results' A: white over 60 with the music. decomp: submode_game_result_menu_func
+    if (seen.screen == Screen::stage && seen.end == StageEnd::results && seen.end_skip != 0 &&
+        !(before.end == StageEnd::results && before.end_skip != 0)) {
+        start_screen_fade(fade, FadeKind::out, {1, 1, 1, 1}, 60, true);
+    }
+    if (is && (!was || seen.end_steps == 0)) {
+        // decomp: start_screen_fade(FADE_IN|FADE_ABOVE_SPRITES, 0, 120), the song rising with it (u_play_music(120, 3))
         fade.colour = black;
         fade.kind = FadeKind::hold;
-        start_screen_fade(fade, FadeKind::in, black, 120);
+        start_screen_fade(fade, FadeKind::in, black, 120, true);
     }
     if (is && extra_intro_at(seen) > extra_intro_skip_to && (!was || extra_intro_at(before) <= extra_intro_skip_to)) {
         start_screen_fade(fade, FadeKind::out, black, 60, true);
     }
     if (was && !is && seen.screen == Screen::stage) {
-        // decomp: start_screen_fade(FADE_IN, 0, 30) on Extra's first floor
+        // decomp: start_screen_fade(FADE_IN, 0, 30) on Extra's first floor; its song starts at once, the intro's
+        // having stopped
+        fade.music = false;
         start_screen_fade(fade, FadeKind::in, black, 30);
     }
 }

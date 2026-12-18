@@ -5,7 +5,6 @@
 #include "math/mtx.hpp"
 #include "math/trig.hpp"
 #include "world/collide.hpp"
-#include "world/options.hpp"
 #include "world/step.hpp"
 
 #include <algorithm>

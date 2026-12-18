@@ -106,6 +106,11 @@ int pad_button_for(const Settings& settings, PadKind kind, BoundButton bound) {
     return settings.nintendo_accept_right && kind == PadKind::nintendo ? nintendo_swap(button) : button;
 }
 
+int pad_free_button_for(const Settings& settings, PadKind kind, FreeBind bound) {
+    const int button = settings.bindings.free_pad[static_cast<std::size_t>(bound)];
+    return settings.nintendo_accept_right && kind == PadKind::nintendo ? nintendo_swap(button) : button;
+}
+
 int pad_button_to_store(const Settings& settings, PadKind kind, int button) {
     // the swap is its own undoing
     return settings.nintendo_accept_right && kind == PadKind::nintendo ? nintendo_swap(button) : button;
@@ -125,6 +130,8 @@ static BoundButton bound_for(Action action) {
         return bound_l;
     case Action::spin_right:
         return bound_r;
+    case Action::watch:
+        return bound_y;
     case Action::move:
     case Action::look:
         break;

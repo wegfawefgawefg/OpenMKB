@@ -6,6 +6,7 @@
 #include "math/trig.hpp"
 #include "render/renderer.hpp"
 #include "view/bowling_view.hpp"
+#include "view/stage2_mirror.hpp"
 
 #include <SDL3/SDL_log.h>
 
@@ -200,15 +201,24 @@ static void draw_lane(const BowlingView& view, const LaneShape& lane, ModelId st
     }
 }
 
-// the reflection at 0x60 alpha, bent by the mirror's normal (rend_efc_mirror.c's wavy mirror, set up
-// by mini_bowling.c with the reflection made about y 0.02). decomp2: bowl_stage_draw_mirror,
-// draw_wavy_mirror_surface
-void draw_bowling2_mirror(const BowlingView& view, int watched, ModelId stage_first, Scene& scene) {
+// the lane's wavy mirror: the reflection at 0x20 alpha, bent by model 97's picture at the mirror's normal
+// as the view sees it (rend_efc_mirror.c's wavy mirror on stage 159, the reflection made about y -0.39).
+// decomp2: bowl_stage_draw_mirror, make_wavy_mirror_bump_texture, draw_wavy_mirror_surface
+void draw_bowling2_mirror(const BowlingView& view, int watched, ModelId stage_first, TextureId bump, Scene& scene) {
     if (stage_first < 0 || scene.mirrored || static_cast<int>(scene.surfaces.size()) >= max_surfaces) {
         return;
     }
     const int surface = static_cast<int>(scene.surfaces.size());
-    scene.surfaces.emplace_back().kind = SurfaceKind::wave_mirror;
+    Surface& wavy = scene.surfaces.emplace_back();
+    wavy.kind = SurfaceKind::wavy_mirror;
+    wavy.pictures[0] = bump;
+    wavy.bend = wavy_mirror_alpha(bowling_stage2);
+    // the view's turn, without its place
+    for (int column = 0; column < 3; ++column) {
+        wavy.place.m[0][column] = scene.camera.m[0][column];
+        wavy.place.m[1][column] = scene.camera.m[1][column];
+        wavy.bend_place.m[0][column] = scene.camera.m[2][column];
+    }
     const std::size_t from = scene.models.size();
     add(scene, stage_first + start_mirror, identity(), Sort::none);
     const LaneShape lane = lane_shape(view.now.bowling, view.now.bowling.bowlers[watched]);

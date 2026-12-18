@@ -48,5 +48,6 @@ void step_pool_apes(BilliardsView& view, const World& world);
 void draw_pool_apes(const BilliardsView& view, const World& last, const World& world, float part, Scene& scene);
 bool pool_ape_shown(const BilliardsView& view, const World& world, int ball);
 
+// `aspect` the view's width over its height
 void draw_billiards(BilliardsView& view, const Monkeys& monkeys, const World& last, const World& world, int player,
-                    float part, Scene& scene);
+                    float part, float aspect, Scene& scene);

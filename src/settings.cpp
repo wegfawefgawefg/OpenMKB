@@ -158,7 +158,7 @@ bool settings_load(Settings& settings) {
         } else if (name == "msaa") {
             settings.msaa = std::atoi(text_of(value).c_str());
         } else if (name == "textures") {
-            settings.chunky_textures = text_of(value) == "chunky";
+            // gone (owner 2026-12-17): the textures are filtered as each one says, as on the GameCube
         } else if (name == "render-scale") {
             settings.render_scale = std::atoi(text_of(value).c_str());
         } else if (name == "pad-buttons") {
@@ -169,6 +169,10 @@ bool settings_load(Settings& settings) {
             read_ints(form, settings.bindings.key_stick_wasd.data(), 4);
         } else if (name == "keys-arrows") {
             read_ints(form, settings.bindings.key_stick_arrows.data(), 4);
+        } else if (name == "free-keys") {
+            read_ints(form, settings.bindings.free_key.data(), free_bind_count);
+        } else if (name == "free-pad") {
+            read_ints(form, settings.bindings.free_pad.data(), free_bind_count);
         } else if (name == "key-walk") {
             settings.bindings.key_walk = std::atoi(text_of(value).c_str());
         } else if (name == "pad-centre") {
@@ -232,12 +236,13 @@ bool settings_save(const Settings& settings) {
                  settings.msaa, settings.render_scale);
     std::fprintf(file, "(hud-width %d)\n(aspect %s)\n", settings.hud_width, settings.aspect_43 ? "4:3" : "wide");
     std::fprintf(file, "(frame-cap %d)\n(show-fps %s)\n", settings.frame_cap, settings.show_fps ? "true" : "false");
-    std::fprintf(file, "(textures %s)\n", settings.chunky_textures ? "chunky" : "smooth");
     write_ints(file, "pad-buttons", bind.pad_button.data(), bound_count);
     write_ints(file, "keys", bind.key.data(), bound_count);
     write_ints(file, "keys-wasd", bind.key_stick_wasd.data(), 4);
     write_ints(file, "keys-arrows", bind.key_stick_arrows.data(), 4);
     std::fprintf(file, "(key-walk %d)\n", bind.key_walk);
+    write_ints(file, "free-keys", bind.free_key.data(), free_bind_count);
+    write_ints(file, "free-pad", bind.free_pad.data(), free_bind_count);
     for (const PadCentre& centre : settings.centres) {
         std::fprintf(file, "(pad-centre %s %g %g)\n", gsexp::quote_string(centre.guid).c_str(), centre.x,
                      centre.y);

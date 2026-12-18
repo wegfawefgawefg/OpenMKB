@@ -108,8 +108,15 @@ static const FontInfo fonts[] = {
     {game2_bitmap(bank_rnk2, 0x22), 64, 34, 49, 53, 1},
     {game2_bitmap(bank_com2, 0x49), 24, 24, 1, 25, 5}, // 0x16
     {game2_bitmap(bank_com2, 6), 8, 16, 32, 122, 16},  // 1
+    {game2_bitmap(bank_rnk2, 0x23), 20, 28, 48, 57, 5}, // 0x23
+    // decomp2: FONT_DEFINITIONS 0x6E, 0x70-0x72, 0x78 (Monkey Boat's)
+    {game2_bitmap(bank_boa2, 0x13), 16, 20, 48, 57, 5},
+    {game2_bitmap(bank_boa2, 0x16), 64, 40, 49, 56, 2},
+    {game2_bitmap(bank_boa2, 0x10), 28, 16, 49, 64, 4},
+    {game2_bitmap(bank_boa2, 0x24), 16, 16, 48, 62, 5},
+    {game2_bitmap(bank_boa2, 0x2B), 20, 24, 48, 58, 6},
 };
-static_assert(std::size(fonts) == static_cast<std::size_t>(Font::asc2_8x16) + 1);
+static_assert(std::size(fonts) == static_cast<std::size_t>(Font::boat2_lap_num) + 1);
 
 static const FontInfo button_font = {bmp_com_icon_button, 24, 24, 0, 9, 5};
 
@@ -225,11 +232,13 @@ static int char_width2(Font font, char c) {
     case Font::asc2_72x64:
         return c == ' ' ? 18 : c == 'I' || c == '[' ? 30 : 72;
     case Font::race2_num:
+    case Font::boat2_num:
         return c == ';' ? 6 : c == '<' ? 10 : 16;
     case Font::target2_score_num:
     case Font::target2_num_16x20:
         return c == '1' ? 15 : 16;
     case Font::race2_lap_num:
+    case Font::boat2_lap_num:
         return c == ':' || c == '1' ? 19 : 20;
     default:
         return font_info(font).width;
@@ -263,6 +272,7 @@ static float char_advance2(Font font, char c, char next) {
         ratio = 0.9f;
         break;
     case Font::race2_num:
+    case Font::boat2_num:
         ratio = 0.875f;
         break;
     case Font::target2_score_num:
@@ -275,6 +285,7 @@ static float char_advance2(Font font, char c, char next) {
         ratio = c == '1' ? 1.0625f : 1;
         break;
     case Font::race2_lap_num:
+    case Font::boat2_lap_num:
         ratio = c == ':' || c == '1' ? 1.05263161659f : 1;
         break;
     default:

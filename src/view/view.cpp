@@ -10,6 +10,7 @@
 #include "view/party_load.hpp"
 #include "view/staff_roll2_view.hpp"
 #include "view/staff_roll_view.hpp"
+#include "view/stage2_mirror.hpp"
 #include "world/step.hpp"
 
 #include <algorithm>
@@ -315,7 +316,7 @@ static void add_shadows(const StageView& stage, const World& last, const World& 
         {0x47, 0x5F, 0x50}, {0x59, 0x47, 0x5F}};
     for (int i = 0; i < max_balls; ++i) {
         const Ball& ball = world.balls[i];
-        if (!ball.used || ball.state == BallState::waiting ||
+        if (!ball.used || ball.state == BallState::waiting || golf_replay_hides(world, i) ||
             ((world.end == StageEnd::staff_roll || world.end == StageEnd::staff_roll2) && ball.player != player)) {
             continue;
         }
@@ -460,7 +461,7 @@ static void add_reflection(View& view, const Stage& stage, const World& last, co
     reflection.plane_normal = {0, 0, 0};
 }
 
-// what Bowling 2's lane mirrors: the scene turned about y 0.02, without the lane, its trail or the
+// what Bowling 2's lane mirrors: the scene turned about y -0.39, without the lane, its trail or the
 // stage's group 0 model 2 under it. decomp2: make_wavy_mirror_texture, mini_bowling.c
 // bowl_draw_stage_mirror and bowl_draw's mirror pass
 static void add_bowling2_reflection(View& view, const Stage& stage, const World& last, const World& world,
@@ -470,7 +471,7 @@ static void add_bowling2_reflection(View& view, const Stage& stage, const World&
     reflection.mirrored = true;
     reflection.fov_y = scene.fov_y;
     std::copy(std::begin(scene.rect), std::end(scene.rect), reflection.rect);
-    reflection.plane_pos = {0, 0.02f, 0};
+    reflection.plane_pos = {0, wavy_mirror_height(bowling_stage2), 0};
     const Mtx mirror = mirror_about(reflection.plane_pos, {0, 1, 0});
     reflection.camera = multiply(scene.camera, mirror);
     reflection.plane_normal = {0, 0, 0}; // GX has no clip plane: things under it show whole
@@ -483,6 +484,32 @@ static void add_bowling2_reflection(View& view, const Stage& stage, const World&
     draw_effects(view.effects, part, reflection,
                  {player, seen.moved, multiply(seen.step_from, mirror), multiply(seen.step_to, mirror), seen.aspect});
     draw_bowling(view.bowling, player, part, view.stage2.first, true, reflection);
+}
+
+// what Monkey Boat's water shows: the apes, the stage's group 8 lifted as the view has it and the boats,
+// turned about y -0.4 (Water Dragon Route: the watched boat's water less 0.4), over the clear colour.
+// decomp2: make_wavy_mirror_texture, fn_14_469C
+static void add_boat_reflection(View& view, const Stage& stage, const World& last, const World& world, int player,
+                                float part, const Scene& scene, Frame& frame) {
+    Scene& reflection = frame.reflections.emplace_back();
+    reflection.mirrored = true;
+    reflection.fov_y = scene.fov_y;
+    std::copy(std::begin(scene.rect), std::end(scene.rect), reflection.rect);
+    reflection.clear_colour = scene.clear_colour;
+    reflection.ambient = scene.ambient;
+    reflection.lights = scene.lights;
+    reflection.fog = scene.fog;
+    float level = wavy_mirror_height(stage.id);
+    if (stage.id == 140) {
+        level = world.boat.boaters[static_cast<std::size_t>(boat_followed(world, player)) % max_players].water_y - 0.4f;
+    }
+    reflection.plane_pos = {0, level, 0};
+    reflection.camera = multiply(scene.camera, mirror_about(reflection.plane_pos, {0, 1, 0}));
+    reflection.plane_normal = {0, 0, 0}; // GX has no clip plane: things under it show whole
+    draw_monkeys(view.monkeys, last, world, player, part, reflection);
+    const BoatStageCut cut{inverse_point(scene.camera, {0, 0, 0}), world.boat.course == 2};
+    draw_boat_reflected_stage(view.stage2.base, stage, world, cut, reflection);
+    draw_boat_hulls(view.boat, view.monkeys.balls2, last, world, player, view.monkeys.screens, part, reflection);
 }
 
 // decomp2: camera_setup_splitscreen_viewports, event_view_dest's three, dogfightViewports2PWide
@@ -566,7 +593,7 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
     if (fight) {
         tilt_from = tilt_to = identity();
     }
-    const EffectViewer seen = {player, !cut,
+    EffectViewer seen = {player, !cut,
                                multiply(camera_matrix(cut ? camera : before, camera, 0, aim, back), tilt_from),
                                multiply(camera_matrix(cut ? camera : before, camera, 1, aim, back), tilt_to),
                                view.aspect * rect[2] / rect[3]};
@@ -616,7 +643,16 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
     const bool commend = commend_shown(world);
     if (commend) {
         scene.camera = commend_camera(view.commend, last, world, alpha);
-        scene.fov_y = 60;
+        // both Bowlings' own results camera is narrower (decomp, decomp2: bowl_camera_results_init's 0x1C71)
+        scene.fov_y = world.screen == Screen::bowling ? 40 : 60;
+    }
+    // the free camera: this machine's own eye in place of the game's (the first view's only)
+    if (!corner && &scene == &frame.scenes.front()) {
+        free_camera_take(view.free, scene);
+        if (view.free.on) {
+            seen.moved = false;
+            seen.step_from = seen.step_to = scene.camera;
+        }
     }
     if ((place.has_mirror || (!two && place.place.sea >= 0)) && !commend) {
         add_reflection(view, *stage, last, world, player, untilt, alpha, scene, seen, frame);
@@ -635,12 +671,20 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
             view.minimap.stage_from = stage_from;
             view.minimap.stage_to = scene.models.size();
         }
+        if (!commend) {
+            draw_stage2_mirrors(view, *stage, last, world, player, untilt, alpha, view.aspect * rect[2] / rect[3], seen,
+                                scene);
+        }
         if (world.screen == Screen::boat && !commend) {
             draw_boat_gate(view.stage2.base, world, player, scene);
             draw_boat_podiums(view.stage2.base, world, player, scene);
         }
     } else {
+        // Golf 1's results: hole 18's background and the podiums, not its stage (decomp: golf_draw)
+        const bool was_hidden = view.stage.hidden;
+        view.stage.hidden = was_hidden || (commend && world.screen == Screen::golf);
         const std::size_t stage_from = draw_stage(view.stage, *stage, last, world, untilt, alpha, scene);
+        view.stage.hidden = was_hidden;
         if (!corner && player == shown) {
             view.minimap1.stage_from = stage_from;
             view.minimap1.stage_to = scene.models.size();
@@ -670,6 +714,17 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
     }
     if (two && !golf_leaving2) {
         draw_start_sign2(view.things2, *stage, last, world, alpha, scene);
+    }
+    if (two && !golf_leaving2 && !view.stage.hidden) {
+        if (view.wormhole_shine == no_texture && view.things2.common2 >= 0) {
+            view.wormhole_shine = renderer_model_texture(renderer, view.things2.common2 + 94);
+        }
+        draw_generators(view.stage2, last, world, alpha, view.things2.common2, scene);
+        draw_stage2_shadows(view.stage2, *stage, last, world, alpha, view.things2.common2, scene);
+        draw_stage348_shells(view.stage2, *stage, last, world, player, alpha, scene);
+        draw_wormholes(view.stage2.wormholes, view.stage2.wormhole.id, view.things2.common2, view.wormhole_shine,
+                       *stage, last, world, alpha, view.aspect * rect[2] / rect[3], scene.models.size(), scene);
+        draw_wormhole_flash(view.stage2.wormholes, view.wormhole_shine, scene);
     }
     if (!golf_leaving2) {
         draw_monkeys(view.monkeys, last, world, player, alpha, scene);
@@ -719,7 +774,7 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
         view.monkeys.bowl = bowl2 ? view.bowling.first2 + 1 : view.bowling.first >= 0 ? view.bowling.first + 1 : -1;
         draw_bowling(view.bowling, player, alpha, two ? view.stage2.first : -1, false, scene);
         if (bowl2 && two && !commend) {
-            draw_bowling2_mirror(view.bowling, player, view.stage2.first, scene);
+            draw_bowling2_mirror(view.bowling, player, view.stage2.first, view.stage2.wavy_bump, scene);
             add_bowling2_reflection(view, *stage, last, world, player, untilt, alpha, scene, seen, frame);
         }
     }
@@ -729,17 +784,23 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
             view.monkeys.golf2 = load_golf_models2(view.sets_ahead, data.discs[1], renderer);
         }
         draw_golf_flag(world, player, world.golf.game == Game::two ? view.monkeys.golf2 : view.monkeys.golf, scene);
+        draw_golf_wind2(world, player, view.monkeys.golf2, view.aspect * rect[2] / rect[3], scene);
+        draw_golf_aim_arrow(world, player, view.monkeys.golf, scene);
     }
     if (world.screen == Screen::billiards) {
         load_billiards_view(view.billiards, view.sets_ahead, data.discs[0], data.discs[1], view.monkeys, renderer);
-        draw_billiards(view.billiards, view.monkeys, last, world, player, alpha, scene);
+        draw_billiards(view.billiards, view.monkeys, last, world, player, alpha, view.aspect * rect[2] / rect[3], scene);
     }
+    Scene bell;
+    bool bell_shown = false;
     if (fight) {
         load_fight_view(view.fight, view.sets_ahead, data.discs[0], view.monkeys, renderer);
         if (world.fight.game == Game::two) {
             load_fight_view2(view.fight, view.sets_ahead, data.discs[1], renderer);
         }
         draw_fight(view.fight, last, world, locals, alpha, view.aspect * rect[2] / rect[3], scene);
+        // over everything, after the view's blur
+        bell_shown = draw_fight_bell(view.fight, world, alpha, view.aspect * rect[2] / rect[3], scene, bell);
     }
     if (world.screen == Screen::stage && world.glove_toy != 0) {
         load_fight_view(view.fight, view.sets_ahead, data.discs[0], view.monkeys, renderer);
@@ -788,6 +849,13 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
         draw_boats(view.boat, view.monkeys.balls2, last, world, player, view.monkeys.screens, alpha,
                    view.aspect * rect[2] / rect[3], scene);
         draw_boat_effects(view.boat, view.monkeys.balls2, last, world, player, view.monkeys.screens, alpha, scene);
+        // decomp2: rend_efc_draw(16)'s mirror, then fn_14_136D4's water
+        load_boat_water(view.boat, view.stage2.base);
+        draw_boat_water(view.boat, last, world, alpha, true, scene);
+        draw_boat_water(view.boat, last, world, alpha, false, scene);
+        if (!view.boat.grids.empty()) {
+            add_boat_reflection(view, *stage, last, world, player, alpha, scene, frame);
+        }
     }
     if (world.screen == Screen::race) {
         draw_race(view.race, place, view.monkeys.balls, data.discs[0], data.discs[1], renderer, *stage, last,
@@ -795,6 +863,9 @@ static void add_view(View& view, GameData& data, Renderer& renderer, const Stage
     }
     if (view.replay_blur > 0) {
         add_focus_blur(scene, view.replay_blur);
+    }
+    if (bell_shown) {
+        frame.scenes.push_back(std::move(bell)); // `scene` is gone from here
     }
 }
 
@@ -888,6 +959,7 @@ static bool stage_ready(View& view, GameData& data, Renderer& renderer, const St
     if (two) {
         free_stage2_view(view.stage2, renderer);
         view.stage2 = std::move(load.building2);
+        use_common_switches(view.stage2, view.things2.common2);
     } else {
         free_stage_view(view.stage, renderer);
         view.stage = std::move(load.building);
@@ -917,8 +989,9 @@ void view_frame(View& view, GameData& data, Renderer& renderer, std::span<const 
     }
     const Stage* stage = find_stage(data, world.started_game, world.started_stage);
     if (!stage || world.screen == Screen::menu || !stage_ready(view, data, renderer, *stage)) {
-        // the last frame's stage stays up while the next one comes in
-        view.load.shown = shown && stage && world.screen != Screen::menu;
+        // the last frame's stage stays up while the next one comes in, and for the step between a new stage
+        // being asked for and started (started_stage 0), so the HUD's cover over it is drawn, not black
+        view.load.shown = shown && (stage || world.started_stage == 0) && world.screen != Screen::menu;
         if (!view.load.shown) {
             frame.scenes.clear();
             frame.reflections.clear();
@@ -941,9 +1014,39 @@ void view_frame(View& view, GameData& data, Renderer& renderer, std::span<const 
     if ((fight || world.screen == Screen::shot || commend) && players.size() > 1) { // Shot: one ride, every sight on it
         players = players.first(1);
     }
+    // Golf's hole-in-one replay shrinks the first view of whoever watches it into a quarter
+    const auto replay_seen = [&](std::size_t i) {
+        return world.screen == Screen::golf && world.golf.replay == 2 &&
+               watched_golfer(world, players[i]) == world.golf.replayer;
+    };
+    const auto within = [](const std::array<float, 4>& whole, const std::array<float, 4>& part) {
+        return std::array<float, 4>{whole[0] + part[0] * whole[2], whole[1] + part[1] * whole[3],
+                                    part[2] * whole[2], part[3] * whole[3]};
+    };
     for (std::size_t i = 0; i < players.size(); ++i) {
+        const std::array<float, 4> whole = view_rect(view, static_cast<int>(i), static_cast<int>(players.size()));
         add_view(view, data, renderer, stage, first, locals, players[i], view.aims[i],
-                 view_rect(view, static_cast<int>(i), static_cast<int>(players.size())), false, alpha, frame);
+                 replay_seen(i) ? within(whole, golf_replay_rect(world.golf, 0)) : whole, false, alpha, frame);
+    }
+    // and the other three: the cup, round the stage, behind the ball. decomp: golf_draw's replay views
+    for (std::size_t i = 0; i < players.size(); ++i) {
+        if (!replay_seen(i) || world.golf.replay_blend == 0) {
+            continue;
+        }
+        const std::array<float, 4> whole = view_rect(view, static_cast<int>(i), static_cast<int>(players.size()));
+        const World& last = first ? world : view.previous;
+        for (int k = 1; k < 4; ++k) {
+            DogfightFlyover camera;
+            if (k == 2) {
+                camera.last = golf_circle_camera(place, last.tick);
+                camera.now = golf_circle_camera(place, world.tick);
+            } else {
+                camera.last = last.golf_cameras[k == 1 ? 0 : 1];
+                camera.now = world.golf_cameras[k == 1 ? 0 : 1];
+            }
+            add_view(view, data, renderer, stage, first, locals, players[i], Aim{},
+                     within(whole, golf_replay_rect(world.golf, k)), false, alpha, frame, &camera);
+        }
     }
     // Dogfight's three views in quarters: the fourth is the live feed. decomp2: dogfight camera 4 (flags 0x60)
     if (world.screen == Screen::dogfight && players.size() == 3 && view.split_three == 3 && !commend &&
@@ -952,11 +1055,17 @@ void view_frame(View& view, GameData& data, Renderer& renderer, std::span<const 
                  frame, &view.dogfight.flyover);
     }
     // the maps come after everyone's view
-    if (world.screen == Screen::golf && world.golf.phase == GolfPhase::play && !two) {
+    if (world.screen == Screen::golf && world.golf.phase == GolfPhase::play && world.golf.replay == 0) {
         const World& last = first ? world : view.previous;
         for (std::size_t i = 0; i < players.size(); ++i) {
+            // game 1 shows none over a holed ball or a given-up hole. decomp: golf_draw_hud
+            const GolferState watched = world.golf.golfers[watched_golfer(world, players[i])].state;
+            if (world.golf.game != Game::two && (watched == GolferState::holed || watched == GolferState::gave_up)) {
+                continue;
+            }
             Scene map;
-            draw_golf_map(place, *stage, last, world, alpha, view.aspect, view.hud_zoom, frame.scenes[i], map);
+            draw_golf_map(place, two ? &view.stage2 : nullptr, *stage, last, world, alpha, view.aspect, view.hud_zoom,
+                          frame.scenes[i], map);
             frame.scenes.push_back(map);
         }
     }

@@ -8,6 +8,7 @@
 #include <array>
 #include <map>
 #include <string>
+#include <vector>
 
 struct Renderer;
 
@@ -64,6 +65,14 @@ struct BoatPower {
     BoatItem icon_item;
 };
 
+struct BoatWaterGrid {
+    ModelId model = -1;
+    Vec3 centre = {0, 0, 0};
+    float radius = 0;
+    bool unbent = false;   // drawn without the bend (decomp2: flag 4)
+    bool unmirrored = false; // not drawn in the reflection (flag 8)
+};
+
 struct BoatView {
     bool loaded = false; // or tried to
     // BALL_COLOR, BALL_COLOR_L1 and _L2 (decomp2: boatModels[32 + the ball's kind]) in each ball colour,
@@ -96,6 +105,10 @@ struct BoatView {
     std::array<BoatPower, max_players> powers{};
     int effects_started = -1; // BoatRace::started they were for
     float box_radius = 1, torpedo_radius = 1, vortex_radius = 1, whale_radius = 1; // their bound spheres
+    // the stage's WAVE_GRID models in order, and Water Dragon Route's falls (decomp2: boatWave)
+    int water_stage = -1;
+    std::vector<BoatWaterGrid> grids;
+    std::array<BoatWaterGrid, 3> falls{};
 };
 
 // common: init/common.gma's models by name (Monkeys::common)
@@ -115,6 +128,20 @@ void draw_boat_sprays(const BoatView& view, float part, Scene& scene);
 struct ModelSet;
 void load_boat_whirls(BoatView& view, const ModelSet& set, ModelId first, Renderer& renderer);
 void draw_boat_whirls(const BoatView& view, const World& last, const World& world, float part, Scene& scene);
+// the whirlpools sinking the water now, each its x, z and depth at the middle; at most `most`
+int boat_whirl_dips(const World& last, const World& world, float part, float dips[][3], int most);
+// boat_water.cpp: the water's grids, moved by the waves, and the reflection drawn on them
+struct StageView;
+void load_boat_water(BoatView& view, const StageView& stage);
+// the frames the waves have run (decomp2: boatWave.frame)
+float boat_wave_frames(const World& world, float part);
+// mirror: the grids again 0.02 lower showing Frame::reflections, before the water itself
+void draw_boat_water(const BoatView& view, const World& last, const World& world, float part, bool mirror,
+                     Scene& scene);
+struct Ball2Models;
+// in the reflection: the boats alone (decomp2: fn_14_4808)
+void draw_boat_hulls(const BoatView& view, const Ball2Models& balls, const World& last, const World& world, int player,
+                     int screens, float part, Scene& scene);
 // boat_stage.cpp: which stage models a view draws (boat_draw.c's rules by anim group)
 struct BoatStageCut {
     Vec3 eye;       // the view's camera
@@ -126,6 +153,9 @@ float boat_group_lift(const BoatStageCut& cut, int group);
 struct StageView;
 void draw_boat_gate(const StageView& stage, const World& world, int player, Scene& scene);
 void draw_boat_podiums(const StageView& stage, const World& world, int player, Scene& scene);
+struct Stage;
+void draw_boat_reflected_stage(const StageView& view, const Stage& stage, const World& world, const BoatStageCut& cut,
+                               Scene& scene);
 bool boat_seen(const World& world, int player, int index); // in that player's view
 // boat_effects.cpp: the bursts, the submarine and the item icon; once a world step, and drawn
 struct Ball2Models;

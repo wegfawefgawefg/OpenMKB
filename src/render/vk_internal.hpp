@@ -247,6 +247,7 @@ struct VulkanState {
     std::map<std::uint32_t, VkPipeline> pipelines; // the models', by their key's bits
     VkPipeline sprite_pipelines[2] = {};           // by SpriteBlend
     VkPipeline quad_pipelines[8] = {};             // by SpriteBlend, 2 if it tests depth, 4 if one sample
+    VkPipeline mask_pipelines[2] = {};             // Scene::depth_masks', 1 if one sample
     std::map<std::uint32_t, VkSampler> samplers;
     std::map<std::array<std::uint32_t, pictures_in_set * 2>, VkDescriptorSet> texture_sets;
     VkDescriptorSet scene_picture_set = VK_NULL_HANDLE; // scene_picture's, and the view it was written with
@@ -354,6 +355,8 @@ void vk_remake_pipelines(VulkanState& vk, std::span<const std::uint32_t> used);
 PipelineKey vk_shape_key(const ModelShape& shape, const ModelDraw& draw, bool mirrored = false);
 VkPipeline vk_sprite_pipeline(VulkanState& vk, SpriteBlend blend);
 VkPipeline vk_quad_pipeline(VulkanState& vk, SpriteBlend blend, bool depth_test);
+// the quads' shaders writing depth alone, whatever is there
+VkPipeline vk_mask_pipeline(VulkanState& vk);
 VkDescriptorSet vk_texture_set(VulkanState& vk, const TextureId (&textures)[pictures_in_set],
                                const SamplerKey (&samplers)[pictures_in_set]);
 void vk_forget_textures(VulkanState& vk); // every texture set and sampler made again

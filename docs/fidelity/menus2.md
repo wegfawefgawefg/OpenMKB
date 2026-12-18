@@ -75,7 +75,7 @@ The original's board comes from g_create_storymode_select_sprites(60) (scen_sel.
 | scen_disp.c:g_draw_story_stage_preview_ball, g_sprite_story_stage_info_tick, _disp | The stage in its capsule: the ball rolls in from the side (rotZ from its travel) over 60 frames, swings on a spring, drops and bounces, the clear lid opens to -0x3000, the stage inside grows on a spring to 1.5x and turns 0x7F a frame. On A it moves to x 320 and the camera dives into it (eye z = 64 x zoom, zoom driven to 0 over 33 frames). | story_preview.cpp ports these states (rolls in, lid, spring, the zoom on A) | done (the 0x319 sound and the end fade above are not) | none |
 | scen_disp.c:g_handle_story_clear_stage_balls, sprite_clear_floors_tick/_disp | The row of clear balls: one per stage, popping in 8 frames apart after the 60-frame throw (scale 1.5, easing to 1), turning 0x100/0x900 a frame | story_board.cpp (row.delay = 60 + i x 8, the spin) | done | none |
 | scen_disp.c:sprite_scen_stagesel_stage_name_tick/_disp | The stage name typed in at (430,305), each letter growing in over four frames | story_board.cpp:338 | done | none |
-| scen_disp.c:g_draw_now_loading_text, fn_2_EBBC | NOW LOADING between scenes and the board: font 9, one sprite per letter; each frame the next letter hops (a wave every three seconds), letters spin about their upright axis and from the second round may turn into one of 16 pictures when edge on; they fall off the bottom when loading ends | none (nothing in src) | missing | small |
+| scen_disp.c:g_draw_now_loading_text, fn_2_EBBC | NOW LOADING between scenes and the board: font 9, one sprite per letter; each frame the next letter hops (a wave every three seconds), letters spin about their upright axis and on odd rounds (the first is one: fn_2_EB6C's memset) turn into one of 16 monkey faces when edge on; they fall off the bottom when loading ends | screens/now_loading.cpp (menus2): with the black before a scene, and after one falling off as what follows comes in; no wait of its own | done | none |
 | scen_mode.c:dmd_scen_sel_world_next; scen_disp.c storyEvents | After a world's ten stages: its scene plays, then the next world's board is thrown in. A new file starts with scene 0. Loading a save goes straight to its world's board (dmd_scen_loadgame_restore, fn_2_8C40: one world per save). | the world page is gone (MenuPage::story_worlds): Story opens on World::story_world's board; a world done throws in the next one's; a story played through starts again at world 1. The scene's place is marked in world/course2.cpp finish_story_stage | done but the scenes (section 4) | (section 4) |
 | scen_data.c (Data Select, file name entry) | Three save files: load, copy, delete (sounds 0x6A/0x6C/0x6B/0x65/0x66/0x16), then a name entry for a new file | none; no saved Story progress (backlog.md:75) | missing | large |
 
@@ -267,9 +267,9 @@ Missing or approximate:
    square, GX_BL_ONE): it was drawn as a flat colour masked only in alpha, which adding ignores, so every
    spray puff added a white square; an added cutscene square now shows its picture's colour times the
    corners' (add_cutscene_square). Bowling 2's lane mirror (bowling_view2.cpp draw_bowling2_mirror,
-   view.cpp add_bowling2_reflection): the scene turned about y 0.02 without the stage's group 0 model 2
+   view.cpp add_bowling2_reflection): the scene turned about y -0.39 without the stage's group 0 model 2
    (STAGE159_NEW), the lane or the trail, shown through MIR_STAGE179_NEW and MIR_NEW (or the bent
-   SOFT_LNE_MIR_NEW_vtx) as SurfaceKind::wave_mirror at 0x60, the same wavy mirror as game 1's Bonus Wave.
+   SOFT_LNE_MIR_NEW_vtx) as SurfaceKind::wavy_mirror at 0x20 (game 2's wavy mirror, stages2.md).
    The bath scenes' background (BUBBLE_AUTHOR, 36; chapters 6 and 7 on stage 415) now runs the bubble
    bath's bubbles and laundry (bubble_world()); GEAR_AUTHOR (38) and WAT2_AUTHOR (39) do too since scenes10.
    The story spa (scenes11, theme2_bubble_spa.cpp; bg_bubble.c bubble_spa_tick, bubble_make_ripple_tex,
@@ -376,6 +376,29 @@ the how-to pages (10.2, done in howto2), the Options/Practice/Challenge voices (
 | sel_ngc_preview.c:sprite_practice_stage_select_disp | Practice's stage previews | practice_menu.cpp carries the decomp2 tag | done (motion unchecked) | none |
 | sel_ngc_option.c, option.c, option_2.c, exoption*.c | The Options pages (game data, replays, gift, play points, ranking, controller, screen, sound) | our settings pages are ours by design; the ranking, movie and staff roll entries are in section 9.4 | n/a | none |
 | sel_ngc_rel_2_sel_ngc.c (B to the title) | B on the first menu: 30-frame fade of the screen and the music, then the title | **done** (menuflow): main.cpp follow_menu + title_soon; the title comes in from black over 30 | done | none |
+
+### Game 2's menu motion by screen (menus2, 2026-12-17)
+
+What each of game 2's menu screens does, and which of ours carry it. Game 1's pages keep game 1's motion
+(sel_ngc_plate_main: plates grow 0.75 to 1.1 at 0.05, the rest dimmed to 128, the taken one blinking 128 every
+other 4 steps while it eases to the middle and grows to 1.3).
+
+| Game 2 screen | Its motion | Ours | Status |
+|---|---|---|---|
+| 0 first menu (Main Game, Party Game, Options); 7 Story/Challenge/Practice; 0xF/0x10.. course and mode lists | rows grow in a step apart, each across over 8 on a sine (sprite_menu_basic_tick 1); the picked row full size and lit 32 (screen 0) or 64 x abs(sin(counter x 0x180)), the rest 0.8 and 0xA0; taken: to (320, 220) 0.2 a step, 1.1, a 15-step flash for 45, the rest out over 12; then the trail (0.4, y 110); the title swaps over 16; the description types 4 a step | first, main, modes pages (menus.cpp) | done; light numbers fixed 3bbde9b |
+| 1 party games (1.2x rows); 0x16 | as above, rows 1.2x; the row's own song in over 60, row to row a cut | party_games page, theme.cpp | done; music fixed 153d69f |
+| grid layouts (userVar 20) | pop: down over 4 then across over 4 | main, party_games, practice_floors | done |
+| party game rules screens (sprite_game_settings_tick) | the rows of options; the take (userVar 32: 1.2x, flash) | the rules pages (signs) | done in menuflow; not re-read |
+| 2 Options list, 85/86 option pages, 80 replays, 83 ranking (sel_ngc_option.c) | rows in font 3 on box 0x1701, picked 0xFFFF40 with 64 x abs(sin(counter x 0x180)), the rest 0xC0C040, cursor picture 0x1700; the description typed (fn_3_140CC); move 0x6C, A into a value 0x65, B out of one 0x66 | Settings and its pages, Rules, Party, Stages, Theatre, the boards' lists: the Ui (ui.cpp) | fixed 5e31e77: rows grow in, the picked row's light; seen in settings2 from game 2's pause menu. Ours: no edit mode (Left and Right change at once, 0x65), the hand bobs, orange words |
+| B on any screen | 0x6B, 15 steps while the rows fade 12, the screen below grows back in | World pages: menuflow; Ui pages: pages.cpp back_page (15 steps, input taken, rows faded over 12 by Canvas::fade), the page below grows in again | fixed 34474fa, 981bd91 (settings2) |
+| 4 number of players; 0x49-0x4B team rows | monkey heads per row; badges round the row | Party's own rows (ours) | ours |
+| 5, 6, 0x43 character select | the window eases in from x -544 at 0.075; the 3D apes; jingles at 44 mod 60 | Monkey page (page_monkey.cpp) | done (menus3) |
+| 62 Soccer team select (flag 0x2000) | five pictures a row (optionRowBmps), bobbing up (clamp(20 sin(t x 0x180), -5, 0)), swaying, and one 1.2x wobbling with the jingle | none: no team select screen (ours: teams in Soccer's rules) | missing (no screen to put it on) |
+| practice stage select (userVar 5-7) | previews swing in (rotation 0x4000 x sin, x 100 sin, over 16), settle and flash on the take, swing out (x + 4, fade, rotation -0x200) | practice_menu.cpp | done (menuflow); motion not re-read |
+| locked rows; "new" marks | lock 0x1737 pulsing red; marks 0x173C/0x173B bouncing (abs(sin(t << 9)), (t << 10)) | nothing locked, no shop | ours (no play points) |
+| Story board (scen_disp.c) | thrown in, lands, rocks; tabs slide; balls pop in; name types; thrown off on A | story_board.cpp, story_preview.cpp | done (board2) |
+| NOW LOADING (Story only: scen_mode.c) | letters hop in a wave, spin, glint, turn into faces on odd rounds, fall off when done | now_loading.cpp, with the black into a scene and out of one | fixed 55f426f |
+| pause menu (hud.c) | panel drops in (0.075 a step from y -128), the face cursor glides 0.2, a chosen row flashes ((t >> 2) & 1), out: eases to 608 in the last 40 | pause_menu.cpp | done (menuflow; section 8) |
 
 ## 7. Boot, title and attract loop
 

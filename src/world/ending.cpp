@@ -22,7 +22,11 @@ float ending_rand_float(World& world) {
 }
 
 void ending_sound(World& world, int id) {
-    add_cue(world, CueKind::sound, world.leader, id, {}); // bits 11 up: louder than its usual
+    add_cue(world, CueKind::sound, world.leader, id, {}); // bits 11-14: louder than its usual
+}
+
+void ending_row(World& world, int row) {
+    add_cue(world, CueKind::sound, world.leader, row | cue_sound_row, {});
 }
 
 // decomp: dialogueVoices
@@ -78,7 +82,7 @@ void start_ending(World& world) {
     world.stage = ending_stage;
     world.started_stage = ending_stage;
     world.started_game = Game::one;
-    add_cue(world, CueKind::sound, world.leader, 0x46 | (16 << 11), {});
+    add_cue(world, CueKind::sound, world.leader, 0x46 | (15 << 11), {});
 }
 
 // decomp: set_ending_chara
@@ -139,7 +143,7 @@ static void step_speech(World& world, EndingState after) {
     EndingActor& actor = ending.actors[ending.talker];
     ending.talk = static_cast<std::int16_t>(ending.talk - 1);
     if (ending.talk < 0) {
-        ending_sound(world, murmur_voices[actor.monkey & 3][ending.murmurs & 1]);
+        ending_row(world, murmur_voices[actor.monkey & 3][ending.murmurs & 1]);
         ending.talk = static_cast<std::int16_t>(240.0f * (0.8f + 0.4f * ending_rand_float(world)));
         ending.murmurs = static_cast<std::uint8_t>(ending.murmurs + 1);
     }
@@ -214,7 +218,7 @@ static void beginner_intro(World& world) {
         break;
     }
     case 135:
-        ending_sound(world, voices[actor.monkey & 3]);
+        ending_row(world, voices[actor.monkey & 3]);
         break;
     case 120:
         ending.banana = 2; // take_beginner_banana
@@ -280,7 +284,7 @@ static void beginner_end(World& world) {
         ending.actors[0].state = 4;
         break;
     case 279:
-        ending_sound(world, voices[ending.actors[0].monkey & 3]);
+        ending_row(world, voices[ending.actors[0].monkey & 3]);
         break;
     default:
         break;

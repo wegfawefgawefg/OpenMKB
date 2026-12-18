@@ -17,7 +17,10 @@ inline constexpr int name2_end = 0;       // the wheel's END
 inline constexpr int name2_back = 8;      // and its backspace
 inline constexpr int name2_white = 60;    // the white fade in and out
 inline constexpr int name2_ask_steps = 600; // ours: how long the table's answers are waited for
-inline constexpr int name2_points_black = 60;  // ours: the white to black before the play points box
+inline constexpr int name2_over_steps = 240;   // GAME OVER: decomp2 smd_game_over_init's submodeTimer
+inline constexpr int name2_over_sound = 90;    // 0x240 at this many left
+inline constexpr int name2_over_black = 60;    // the white held till this many left, then black
+inline constexpr int name2_over_song = 13;     // "over", in at once: the name entry's 48 cut by fn_1_11C5E4
 inline constexpr int name2_points_steps = 480; // decomp2: playPointsMsgTimer's start
 inline constexpr int name2_points_page = 240;  // its second page (ours has none: it says what to buy)
 inline constexpr int name2_points_close = 30;  // the box shrinking away
@@ -49,6 +52,10 @@ enum class Name2State : std::uint8_t {
     board,   // 6: 5 s, or A after 1.5
     leaving, // 7: to white
     done,    // waiting for the others
+    // the party games' ranking (nameentry2.c fn_1_11F024's own states)
+    party_call,  // 10: the first shots before the intro (the intro is its state 12)
+    party_wait,  // 16: two seconds on the name, the row sliding away
+    party_slide, // 19: the title dropping and the five sliding in
 };
 
 // a ball under a letter. decomp2: letterBalls, lbl_77E0
@@ -117,9 +124,12 @@ struct NameEntry2 {
     std::uint8_t story; // Story's (current.mode 2), else Challenge's
     std::uint8_t loaded;
     std::uint16_t points_timer; // counting down
-    std::uint8_t points;        // after the board: 1 white to black, 2 the play points box. decomp2: game.c
-                                // smd_game_over_point_init/tick
-    std::uint8_t pad;
+    std::uint8_t points;        // after the board: 1 GAME OVER, 2 the play points box. decomp2: game.c
+                                // smd_game_over_init/tick, smd_game_over_point_init/tick
+    std::uint8_t party;         // a party game's ranking: its gameRankings type (12-32), 0 none
+    std::uint8_t lead;          // Target 2 alone with no place: the steps to black before it
+    std::uint8_t alone;         // lbl_D: one player, so the new row blinks
+    std::uint8_t pad[3];
 };
 
 // the character on the wheel's middle place
@@ -133,3 +143,28 @@ struct Stage;
 void start_name_entry2(World& world, bool story);
 void step_name_entry2(World& world, const Stage& stage);
 bool name_entry2_is_sound(const NameEntry2& names);
+
+// the party games' ranking (world/name_entry2_party.cpp). decomp2: fn_1_11DF64, fn_1_11DE54, fn_1_11E790
+inline constexpr int party_type_target = 12, party_type_bowling = 16, party_type_golf = 23, party_type_shot = 27,
+                     party_type_dogfight = 30;
+inline constexpr int party_ranking_lead = 30; // Target 2's black before it: start_screen_fade(0x101, 0, 30)
+// a game's ranking type, as each game's own ranking state works it out, or 0 when it has none to show
+int party_ranking_type(const World& world);
+// the game's results into each player's entry, then stage 200 and the ranking
+void start_party_ranking(World& world, int type);
+// fn_1_11F024's states 10, 16 and 19, the board's camera and A (the games' exits): true when it took the step
+bool step_party_player(World& world, int player, NameEntry2Player& mine);
+// all have left: the menus
+void end_party_ranking(World& world);
+// someone has pressed A on its board (the music goes with the fade)
+inline bool party_ranking_leaving(const NameEntry2& names) {
+    if (names.party == 0) {
+        return false;
+    }
+    for (const NameEntry2Player& mine : names.players) {
+        if (mine.used && (mine.state == Name2State::leaving || mine.state == Name2State::done)) {
+            return true;
+        }
+    }
+    return false;
+}

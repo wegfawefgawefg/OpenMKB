@@ -58,7 +58,7 @@ static void place_ball(AvLogo& logo, Audio& audio) {
     const int pitch = static_cast<int>(std::min(speed * 1.5f, 127.0f));
     const int volume = static_cast<int>(std::min(speed * 15.0f, 80.0f) * 0.85f);
     const int pan = static_cast<int>(std::clamp(logo.pos.x * 16.0f, -64.0f, 63.0f));
-    audio_roll(audio, 0, pitch, volume, pan);
+    audio_roll(audio, 0, pitch, volume, pan, Game::one);
 }
 
 // decomp: sega_logo_sprite_main
@@ -92,15 +92,18 @@ static void step_sprites(AvLogo& logo) {
 
 // decomp: submode_adv_logo_main_func, update_av_logo
 bool step_av_logo(AvLogo& logo, Audio& audio, ScreenFade& fade, bool start) {
+    if (logo.timer == av_logo_steps) {
+        audio_play(audio, sound1(0x21)); // decomp: submode_adv_logo_init_func
+    }
     if (logo.logo_timer > 0) {
         logo.roll += logo.logo_timer <= roll_from ? 1 : 0;
         place_ball(logo, audio);
         if (logo.logo_timer == 460) {
-            audio_play(audio, sound1(500)); // the ball knocking SEGA away
+            audio_play(audio, sound1(500), {.volume = -10}); // the ball knocking SEGA away (0x3B1F4)
         }
         if (logo.logo_timer == 240) {
-            audio_play(audio, sound1(498), {.pan = -64}); // decomp: sound_req_left_right
-            audio_play(audio, sound1(499), {.pan = 63});
+            audio_play(audio, sound1(498), {.volume = 10, .pan = -64}); // decomp: sound_req_left_right(0x51F2, 0x51F3)
+            audio_play(audio, sound1(499), {.volume = 10, .pan = 63});
         }
         // white to yellow over 30
         if (logo.logo_timer < 240 && logo.logo_timer >= 210) {
@@ -120,7 +123,7 @@ bool step_av_logo(AvLogo& logo, Audio& audio, ScreenFade& fade, bool start) {
     }
     logo.timer -= 1;
     if (logo.timer <= 0) {
-        audio_roll(audio, 0, 0, 0, 0);
+        audio_roll(audio, 0, 0, 0, 0, Game::one);
         return false;
     }
     return true;
@@ -240,6 +243,7 @@ FirstLogoEnd step_first_logo2(FirstLogo2& logo, Audio& audio, ScreenFade& fade, 
         logo.timer -= 1; // the boot's splash, before the logo's own init
         if (logo.timer == first_logo2_steps) {
             start_screen_fade(fade, FadeKind::out, {0, 0, 0, 1}, 60); // submode_adv_first_logo_init_func
+            audio_play(audio, sound2(0x21));
         }
         return FirstLogoEnd::going;
     }

@@ -1,6 +1,8 @@
 // The game options' tables, and what a step along a row does.
 #include "world/options.hpp"
 
+#include "world/course.hpp"
+
 #include <algorithm>
 
 static constexpr int least_laps = 1, most_laps = 50;
@@ -164,7 +166,8 @@ OptionRows game_options(const World& world, OptionsFor table) {
         // a grand prix rows every course
         add(Option::boat_mode);
         add(Option::boat_course, world.boat_rules.mode == BoatMode::one_course);
-        add(Option::boat_laps);
+        // decomp2: fn_3_12644: the laps are the course's; Water Dragon Route has one
+        add(Option::boat_laps, world.boat_rules.mode == BoatMode::one_course && world.boat_rules.course != 2);
         add(Option::boat_computers);
         add(Option::boat_items);
         add(Option::boat_catch_up, others);
@@ -359,7 +362,7 @@ int option_value(const World& world, Option option) {
     case Option::boat_course:
         return world.boat_rules.course;
     case Option::boat_laps:
-        return world.boat_rules.laps - 1;
+        return world.boat_rules.laps[world.boat_rules.course % boat_courses] - 1;
     case Option::boat_computers:
         return world.boat_rules.computers;
     case Option::boat_items:
@@ -555,7 +558,7 @@ static void set_option(World& world, Option option, int value) {
         world.boat_rules.course = byte;
         break;
     case Option::boat_laps:
-        world.boat_rules.laps = static_cast<std::uint8_t>(value + 1);
+        world.boat_rules.laps[world.boat_rules.course % boat_courses] = static_cast<std::uint8_t>(value + 1);
         break;
     case Option::boat_computers:
         world.boat_rules.computers = byte;
@@ -630,6 +633,11 @@ void change_option(World& world, Option option, int by) {
     }
     set_option(world, option, (now + by + count) % count);
     if (option == Option::multi_ball) {
+        restart_course_stage(world);
+    }
+    // the stage in play is played the new way from its start; once it is decided, the next one is
+    if (option == Option::course_mode && world.end == StageEnd::none && world.rush.over_steps == 0 &&
+        !is_bonus_stage(world)) {
         restart_course_stage(world);
     }
 }

@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 // the shared look's turns: game 1's, then game 2's, each this long
 static constexpr float turn_seconds = 32;
@@ -175,7 +176,6 @@ int menu_stage_wanted(const World& world) {
 // decomp2: menuMusicTracks, each party game's own, by game 2's party list
 static constexpr int party_tracks2[12] = {0x3E, 0x0F, 0x2F, 0x43, 0x0A, 0x0B, 0x2E, 0x48, 0x4A, 0x02, 0x2D, 0x3B};
 // decomp2: adv.c submode_adv_title_reinit_func (u_play_music(0x36, 0))
-static constexpr int title_track2 = 54;
 // decomp2: g_initialize_sel_ngc: the menus' (5; 0x5A once every party game is bought)
 static constexpr int menu_track2 = 5;
 
@@ -186,11 +186,27 @@ void play_theme_music(Audio& audio, const Backdrop& backdrop, bool story, bool t
         audio_music_cross(audio, Game::two, title_track2, fade);
         return;
     }
-    // a party game's own, crossed in over 60 steps and back out the same.
-    // decomp2: menu_party_game_select_tick (g_change_music_volume(track, 60, ...))
+    // a party game's own, crossed in over 60 steps from the menus' and back out the same; from one row to
+    // another the last one's stops and the new one starts at once at 100.
+    // decomp2: menu_party_game_select_tick (g_change_music_volume(track, 60, ...); a row's change:
+    // g_something_with_stopping_music_or_sfx, g_SoftStreamStart_with_some_defaults_2)
+    const bool on_row = audio.music.game == Game::two &&
+                        std::find(std::begin(party_tracks2), std::end(party_tracks2), audio.music.track) !=
+                            std::end(party_tracks2);
     if (party2 >= 0 && party2 < 12) {
-        audio_music_cross(audio, Game::two, party_tracks2[party2], 1);
+        if (on_row && audio.music.track != party_tracks2[party2]) {
+            audio_music(audio, Game::two, party_tracks2[party2], 0);
+        } else {
+            audio_music_cross(audio, Game::two, party_tracks2[party2], 1);
+        }
         return;
     }
-    audio_music_cross(audio, two ? Game::two : Game::one, story ? 0 : two ? menu_track2 : 4, fade);
+    // Story's board is game 2's whatever the backdrop shows yet, its song in over 60 (from a file or a
+    // scene). decomp2: scen_data.c DATASEL_OPEN, dmd_scen_scnplay_return_loading:
+    // play_track_and_fade_out_other_tracks(0, 60, 100).
+    // Game 2's menus' song rises over 30 on arrival; ours crosses with a swoop as the backdrop does.
+    // decomp2: sel_ngc_rel_2_sel_ngc.c play_track_and_fade_out_other_tracks(5, 30, 100)
+    const float arrive = story ? 1.0f : two && backdrop.swoop <= 0.5f ? 0.5f : fade;
+    audio_music_cross(audio, two || story ? Game::two : Game::one, story ? 0 : two ? menu_track2 : 4,
+                      on_row ? 1.0f : arrive);
 }

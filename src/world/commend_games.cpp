@@ -11,6 +11,8 @@
 #include "world/dogfight.hpp"
 #include "world/fight.hpp"
 #include "world/golf.hpp"
+#include "world/name_entry.hpp"
+#include "world/name_entry2.hpp"
 #include "world/step.hpp"
 #include "world/target.hpp"
 #include "world/tennis.hpp"
@@ -21,6 +23,7 @@
 namespace {
 
 constexpr int black_fade = 60, white_fade = 60;
+constexpr int record_wait_steps = 120; // game 1 Bowling's longest wait for the records' answers
 
 std::int8_t monkey_of(const World& world, int player) {
     const Player& p = world.players[static_cast<std::size_t>(player & 7)];
@@ -109,7 +112,10 @@ void start_dogfight_commend(World& world) {
         commend_place(world, {0, 147.5f, 394.5f}, -0x8000);
         break;
     }
-    commend_way_out(world, 0, 0xD1, black_fade, false);
+    // A from dogfightTimer 60 (the 60th step); 0xD1 but for one person in the normal game (dogfightFlags 0x10,
+    // the ranking after)
+    const bool ranked = lone_person(world) >= 0 && !survival;
+    commend_way_out(world, 59, ranked ? 0 : 0xD1, black_fade, false);
 }
 
 // decomp2: mini_fight_4.c fight_results_init: the most knockouts first, the rest last; the place by
@@ -162,7 +168,9 @@ bool start_bowling_commend(World& world) {
     world.commend.flags |= commend_coloured;
     world.commend.colour[0] = world.commend.colour[1] = world.commend.colour[2] = 0x40;
     place_turned_then_moved(world, -0x8000, {0.5f, 0.809f, 5.0f});
-    commend_way_out(world, 480, 0, black_fade, false);
+    // decomp2: bowl_results: A once the visits are done and 480 steps gone goes straight to the ranking (its
+    // own white in), no fade out
+    commend_way_out(world, 480, 0, 1, false);
     return true;
 }
 
@@ -200,7 +208,13 @@ void start_billiards_commend(World& world) {
     } else {
         start_by(world, chara, rank);
     }
-    commend_way_out(world, 0, 0, black_fade, false);
+    // decomp2: mini_billiards.c: in from white over 4; A (bil_wait_a, the visits over or not) past bilStateTimer
+    // 120, or once the ladder's last round is shown; 0xD1, to white over 60 with the music
+    commend_place(world, {0, 1, 0}, 0);
+    world.commend.fade_in = 4;
+    world.commend.white_in = 1;
+    world.commend.flags |= commend_any_time;
+    commend_way_out(world, (world.commend.flags & commend_extra) ? 240 : 120, 0xD1, white_fade, true);
 }
 
 // decomp2: mini_golf.c golf results (at the results stage's middle)
@@ -222,7 +236,8 @@ bool start_golf_commend(World& world) {
         return false;
     }
     start_by(world, chara, rank);
-    commend_way_out(world, 0, 0, black_fade, false);
+    // decomp2: mini_golf.c resultsStep 1: anyone's A once the visits are over, 0xD1, to white over 60 with the music
+    commend_way_out(world, 0, 0xD1, white_fade, true);
     return true;
 }
 
@@ -245,7 +260,8 @@ bool start_target_commend(World& world) {
     }
     start_by(world, chara, rank);
     commend_place(world, {0, 147.5f, 394.5f}, -0x8000);
-    commend_way_out(world, 0, 0xD1, black_fade, false);
+    // decomp2: pilot2_commend: A from pilot2Timer 60 (the 60th step); 0xD1 with more than one player (modeCtrl.unk30)
+    commend_way_out(world, 59, lone >= 0 ? 0 : 0xD1, black_fade, false);
     return true;
 }
 
@@ -343,7 +359,8 @@ static void game_one_commend(World& world) {
     case Screen::bowling:
         commend_paper(world, 0);
         place_turned_then_moved(world, -0x8000, {0.5f, 0.809f, 5.0f});
-        commend_way_out(world, 480, 0, white_fade, true);
+        // decomp: bowl_results: A once the visits are done and 480 steps gone opens the ranking at once
+        commend_way_out(world, 480, 0, 1, false);
         break;
     case Screen::billiards:
         if (commend.flags & commend_extra) {
@@ -353,6 +370,7 @@ static void game_one_commend(World& world) {
         commend_place(world, {0, 1, 0}, 0);
         commend.fade_in = 4;
         commend.white_in = 1;
+        commend.flags |= commend_any_time; // bil_wait_a past bilStateTimer 600: the visits over or not
         commend_way_out(world, (commend.flags & commend_extra) ? 240 : 600, 0xD1, white_fade, true);
         break;
     case Screen::golf:
@@ -361,11 +379,31 @@ static void game_one_commend(World& world) {
         break;
     case Screen::target:
         commend_place(world, {0, 147.5f, 394.5f}, -0x8000);
-        commend_way_out(world, 60, 0, black_fade, false);
+        commend.flags |= commend_goes_alone; // pilot_commend: or pilotStateTimer past 1800
+        commend_way_out(world, 59, 0, black_fade, false);
         break;
     default:
         break;
     }
+}
+
+// no prize-giving: the game's ranking in its place (Target 2's after black over 30), else the menus
+static bool ranking_instead(World& world) {
+    // decomp: bowl_game_end: game 1 alone with no place: its ranking at once, no podium
+    if (const int mode = party_ranking1_mode(world); mode >= 0) {
+        start_party_ranking1(world, mode);
+        return true;
+    }
+    const int type = party_ranking_type(world);
+    if (type == 0) {
+        return false;
+    }
+    if (world.screen == Screen::target) {
+        world.names2.lead = party_ranking_lead; // decomp2: pilot2_results' PILOT2_STATE_RANKING_FADE
+        return true;
+    }
+    start_party_ranking(world, type); // decomp2: bowl_results (at once), mini_golf.c state 0x4000
+    return true;
 }
 
 bool start_party_commend(World& world) {
@@ -381,7 +419,7 @@ bool start_party_commend(World& world) {
     case Screen::bowling:
         game = world.bowling.game;
         if (!start_bowling_commend(world)) {
-            return false;
+            return ranking_instead(world);
         }
         break;
     case Screen::billiards:
@@ -391,13 +429,13 @@ bool start_party_commend(World& world) {
     case Screen::golf:
         game = world.golf.game;
         if (!start_golf_commend(world)) {
-            return false;
+            return ranking_instead(world);
         }
         break;
     case Screen::target:
         game = world.target.game;
         if (!start_target_commend(world)) {
-            return false;
+            return ranking_instead(world);
         }
         break;
     case Screen::baseball:
@@ -445,13 +483,57 @@ static void party_commend_sounds(World& world) {
     }
 }
 
+// someone's machine hasn't answered where their result ranks yet
+static bool records_asked(const World& world) {
+    for (const Player& player : world.players) {
+        if (plays(player) && player.record == record_asked) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool step_party_commend(World& world) {
+    if (world.ranking1.on) {
+        if (step_party_ranking1(world)) {
+            world.ranking1.on = 0;
+            go_to_menu(world);
+        }
+        return true;
+    }
+    if (world.names2.lead > 0 && world.screen == Screen::target && !commend_shown(world)) {
+        world.names2.lead -= 1;
+        if (world.names2.lead == 0) {
+            start_party_ranking(world, party_ranking_type(world));
+        }
+        return true;
+    }
+    // decomp: bowl_game_end: game 1's Bowling goes from the card straight to the prize-giving, no results list,
+    // once the machines have said where their results rank (ours waits up to two seconds for them)
+    if (world.screen == Screen::bowling && world.bowling.game == Game::one && world.bowling.phase == BowlingPhase::results &&
+        !commend_shown(world)) {
+        if (!records_asked(world) || world.bowling.steps > record_wait_steps) {
+            if (!start_party_commend(world)) {
+                go_to_menu(world);
+            }
+        }
+        return true;
+    }
     if (!commend_shown(world)) {
         return false;
     }
     party_commend_sounds(world);
     if (step_commend(world)) {
-        go_to_menu(world);
+        // decomp2: pilot2_commend, bowl_results, golf resultsStep 2, dogfight_commend: on to the ranking
+        // (decomp: game 1's bowl_results: mini_ranking_enter_records, mini_ranking_open)
+        const int type = party_ranking_type(world);
+        if (const int mode = party_ranking1_mode(world); mode >= 0) {
+            start_party_ranking1(world, mode);
+        } else if (type != 0) {
+            start_party_ranking(world, type);
+        } else {
+            go_to_menu(world);
+        }
     }
     return true;
 }
@@ -467,11 +549,20 @@ void ask_party_record(World& world) {
     for (int i = 0; i < max_players; ++i) {
         world.players[static_cast<std::size_t>(i)].record = record_unasked;
     }
+    world.names2.lead = 0;
+    // decomp2: Bowling 2 and Golf 2's ranking takes every player's result (fn_1_11DF64 with playerCount)
+    // decomp: game 1's bowl_results: everyone's goes in too (mini_ranking_enter_records with playerCount)
+    const bool everyone = world.screen == Screen::bowling ||
+                          (world.screen == Screen::golf && golf_records_kept(world));
+    if (everyone) {
+        for (int i = 0; i < max_players; ++i) {
+            Player& player = world.players[static_cast<std::size_t>(i)];
+            player.record = plays(player) ? record_asked : record_unasked;
+        }
+        return;
+    }
     bool kept = false;
     switch (world.screen) {
-    case Screen::bowling:
-        kept = world.bowling.game == Game::two;
-        break;
     case Screen::golf:
         kept = golf_records_kept(world);
         break;

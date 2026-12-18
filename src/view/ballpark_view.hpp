@@ -27,6 +27,7 @@ struct BallparkView {
     std::array<ModelId, 3> courts = {-1, -1, -1}; // tennis/mdl_map_c, _g, _h's first
     std::array<int, 3> court_models = {}; // how many each has
     ModelId tennis = -1;       // tennis/mdl_tennis.gma's first: the ball, its shadow, the rackets
+    ModelId tags = -1;         // game 2's init/common.gma 1, 3, 5, 7 (1P to 4P) and 9 (COM): over the players
 };
 
 void load_ballpark_view(BallparkView& view, const Disc& disc2, Renderer& renderer);
@@ -37,3 +38,6 @@ void add_ballpark_views(View& view, GameData& data, Renderer& renderer, std::spa
 // (stage 301), `first` the first frame of this game
 void draw_baseball(BallparkView& view, const Stage* stadium, const World& world, bool first, Scene& scene);
 void draw_tennis(const BallparkView& view, const World& last, const World& world, float part, Scene& scene);
+// the draw's wheel in front of the camera (`eye` looking at `at`)
+void draw_baseball_wheel(const BallparkView& view, const World& last, const World& world, float part, Vec3 eye,
+                         Vec3 at, Scene& scene);

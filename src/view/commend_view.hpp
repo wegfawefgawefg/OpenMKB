@@ -46,7 +46,7 @@ struct CommendView {
     std::uint32_t luck = 1;
     int ticks = 0;  // the letters' turn (globalAnimTimer)
     bool up = false;
-    CommendFireworks fireworks; // Bowling 2's
+    CommendFireworks fireworks; // Bowling's
     // game 1's (commend1_view.cpp): its commend.gma, and its monkeys on the podiums
     bool tried1 = false;
     ModelId first1 = -1;

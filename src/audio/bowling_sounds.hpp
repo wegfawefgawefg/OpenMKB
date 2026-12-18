@@ -12,6 +12,7 @@ struct BowlingSounds {
     int fanfare_left = 0, fanfare_right = 0;
     std::uint32_t fanfare_from = 0, fanfare_steps = 0; // world ticks; no fanfare at 0 steps
     bool fanfare_played = false;
+    std::uint32_t fall_out_at = 0; // the world tick of a fall out's 0xC; 0 for none
 };
 // a fanfare from now: its two sounds and its length in steps
 void start_fanfare(BowlingSounds& sounds, const World& world, int left, int right, int steps);

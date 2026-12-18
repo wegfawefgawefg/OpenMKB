@@ -77,6 +77,22 @@ static float water_at(const World& world, const float* timers, float x, float z,
     return h + std::clamp(dip, -3.0f, 3.0f);
 }
 
+int boat_whirl_dips(const World& last, const World& world, float part, float dips[][3], int most) {
+    int count = 0;
+    for (std::size_t i = 0; i < world.boat.whirls.size() && count < most; ++i) {
+        const BoatWhirl& whirl = world.boat.whirls[i];
+        const float timer = whirl.steps > 0 ? timer_now(last, world, i, part) : 0;
+        if (timer <= 0 || !whirl.dip) {
+            continue;
+        }
+        dips[count][0] = whirl.pos.x;
+        dips[count][1] = whirl.pos.z;
+        dips[count][2] = whirl_depth * std::sin(timer * 32768 / static_cast<float>(boat_whirl_steps) * half_turns);
+        count += 1;
+    }
+    return count;
+}
+
 // decomp2: fn_14_23CE0, fn_14_241F4, fn_14_2435C
 void draw_boat_whirls(const BoatView& view, const World& last, const World& world, float part, Scene& scene) {
     if (view.spiral_texture == no_texture) {

@@ -34,6 +34,7 @@ static void print_help() {
               "  --boat N                    straight into Monkey Boat on course N (1 to 3)\n"
               "  --shot N                    straight into Monkey Shot on course N (1 to 3)\n"
               "  --baseball, --tennis        straight into Monkey Baseball or Monkey Tennis\n"
+              "                              (--tennis --fighters 4: doubles)\n"
               "  --fight, --fight2           straight into Monkey Fight, game 1's or 2's\n"
               "  --fighters N                with the computer making up N (4, 6 or 8)\n"
               "  --dogfight                  straight into Monkey Dogfight\n"
@@ -42,6 +43,8 @@ static void print_help() {
               "  --turns                     party games take turns\n"
               "  --spectate SEAT             that seat watches, a second in\n"
               "  --kick PLAYER               as the leader, removes that player five seconds in\n"
+              "  --place F,X,Y,Z,YAW,SPEED   at frame F, player 1's ball put at X Y Z heading YAW degrees (0: -z, left\n"
+              "                              positive), rolling SPEED a step, the camera behind it\n"
               "  --course NAME               beginner, advanced, expert, NAME-extra, master\n"
               "  --floor N                   the course's floor to start on\n"
               "  --mode NAME                 original, rush or race; survival for Dogfight\n"
@@ -60,6 +63,10 @@ static void print_help() {
               "  --mouse tilt|look           the mouse mode; --script's first stick is the mouse's\n"
               "  --wheel N                   the mouse wheel turned N notches at frame 90\n"
               "  --mouse-move F,N,DX,DY      with --mouse look: from frame F, N frames, the mouse moved DX DY a frame\n"
+              "  --click F,X,Y               at frame F, a left click at X, Y on the 640x480 screen (menus)\n"
+              "  --free-press F,WHAT         at frame F the free camera's open|up|down|fast|reset|hide|hold|leave\n"
+              "  --free-fly F,N,FW,RT,UP,TURN,PITCH  from frame F for N frames: fly the free camera (past 1: fast;\n"
+              "                              turns in degrees a frame, left and up positive)\n"
               "  --script FILE               pads from a file instead of the devices\n"
               "  --pad-type NAME             prompts as on keys, xbox, ps4, ps5, switch, gamecube, deck\n"
               "  --boards                    open the Leaderboards\n"
@@ -70,6 +77,8 @@ static void print_help() {
               "  --aspect 4:3|wide           the picture in the 4:3 box with bars, or the whole window\n"
               "  --end-at FRAME              the party game ends then, player 1 winning; a game 1 course goes\n"
               "                              to its ending then\n"
+              "  --moment NAME,FRAME         a party game pushed to a moment then: hole1-9,\n"
+              "                              tenth, knock, last-round, land, fight-end, finish (capture_moments.cpp)\n"
               "  --roll-from N               with --end-at, the staff roll in place of the ending, from N (game 2: -90\n"
               "                              its intro, else its scroll N)\n"
               "  --watch FILE                play a replay (.rpl)");
@@ -173,8 +182,22 @@ bool parse_cli(int argc, char** argv, Options& options) {
             options.stage = std::atoi(value);
         } else if (arg == "--spectate") {
             options.spectate = std::clamp(std::atoi(value), 1, 4);
+        } else if (arg == "--place") {
+            Options::Place& place = options.place;
+            if (std::sscanf(value, "%d,%f,%f,%f,%f,%f", &place.frame, &place.x, &place.y, &place.z, &place.yaw,
+                            &place.speed) != 6) {
+                std::fprintf(stderr, "--place wants F,X,Y,Z,YAW,SPEED\n");
+                return false;
+            }
         } else if (arg == "--kick") {
             options.kick = std::clamp(std::atoi(value), 1, 8);
+        } else if (arg == "--moment") {
+            Moment moment;
+            if (!parse_moment(value, moment)) {
+                std::fprintf(stderr, "--moment wants NAME,FRAME\n");
+                return false;
+            }
+            options.moments.push_back(moment);
         } else if (arg == "--end-at") {
             options.end_at = std::max(std::atoi(value), 1);
         } else if (arg == "--fighters") {
@@ -251,6 +274,34 @@ bool parse_cli(int argc, char** argv, Options& options) {
             options.mouse_capture = true;
         } else if (arg == "--wheel") {
             options.wheel = std::atoi(value);
+        } else if (arg == "--click") {
+            Options::Click click{};
+            if (std::sscanf(value, "%d,%f,%f", &click.frame, &click.x, &click.y) != 3) {
+                std::fprintf(stderr, "--click wants F,X,Y\n");
+                return false;
+            }
+            options.clicks.push_back(click);
+        } else if (arg == "--free-press") {
+            static const char* const names[] = {"open", "up", "down", "fast", "reset", "hide", "hold"};
+            Options::FreePress press{};
+            char what[16] = {};
+            if (std::sscanf(value, "%d,%15s", &press.frame, what) != 2) {
+                std::fprintf(stderr, "--free-press wants F,WHAT\n");
+                return false;
+            }
+            press.bind = -1;
+            for (int i = 0; i < 7; ++i) {
+                press.bind = std::string_view(what) == names[i] ? i : press.bind;
+            }
+            options.free_presses.push_back(press);
+        } else if (arg == "--free-fly") {
+            Options::FreeFly fly{};
+            if (std::sscanf(value, "%d,%d,%f,%f,%f,%f,%f", &fly.from, &fly.frames, &fly.forward, &fly.right, &fly.up,
+                            &fly.turn_side, &fly.turn_up) != 7) {
+                std::fprintf(stderr, "--free-fly wants F,N,FWD,RIGHT,UP,TURN,PITCH\n");
+                return false;
+            }
+            options.free_flies.push_back(fly);
         } else if (arg == "--mouse-move") {
             Options::MouseMove move{};
             if (std::sscanf(value, "%d,%d,%f,%f", &move.from, &move.frames, &move.x, &move.y) != 4) {

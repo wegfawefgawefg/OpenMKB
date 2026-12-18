@@ -23,8 +23,8 @@ static void play_result(Audio& audio, BowlingSounds& sounds, const World& world,
                                               0x1C7, 0x1C7, 0x1C7, 0x1C7, 0x1C7, 0x1D0};
     const int strikes = std::min<int>(card.strikes, 12);
     switch (what) {
-    case 0: // fall out
-        play(audio, 0x1D);
+    case 0: // fall out: the scream was at the fall; 0xC 30 steps on (bowl_roll_end at bowlTimer 210 of 240)
+        sounds.fall_out_at = world.tick + 30;
         break;
     case 1 + static_cast<int>(RollKind::strike):
         play(audio, card.frame == bowling_frames && card.ball == 3 && strikes >= 3 && strikes < 12
@@ -115,9 +115,14 @@ static void play_cue(Audio& audio, BowlingSounds& sounds, const World& world, co
     case BowlingCue::gutter:
         play(audio, 0x9B);
         break;
-    case BowlingCue::falling:
+    case BowlingCue::falling: {
+        // decomp: bowl_ball_func, below y -5: the monkey's scream and the fall
+        SoundArgs args;
+        args.monkey = world.players[cue.player].monkey % 4;
+        play(audio, 0x1D, args);
         play(audio, 0x15);
         break;
+    }
     case BowlingCue::ball_pin:
     case BowlingCue::pin_pin:
     case BowlingCue::pin_lane: {
@@ -190,6 +195,7 @@ void stop_bowling_sounds(Audio& audio, BowlingSounds& sounds) {
         hold(audio, sounds.gauge[seat], false, sound1(0));
     }
     sounds.fanfare_steps = 0;
+    sounds.fall_out_at = 0;
 }
 
 void play_bowling_sounds(Audio& audio, BowlingSounds& sounds, const World& world, const int* players, int count) {
@@ -221,6 +227,10 @@ void play_bowling_sounds(Audio& audio, BowlingSounds& sounds, const World& world
     }
     step_fanfare(audio, sounds, world);
     const bool two = world.bowling.game == Game::two;
+    if (sounds.fall_out_at != 0 && world.tick >= sounds.fall_out_at) {
+        sounds.fall_out_at = 0;
+        audio_play(audio, two ? sound2(0xC) : sound1(0xC));
+    }
     for (std::size_t seat = 0; seat < sounds.roll.size(); ++seat) {
         const bool on = static_cast<int>(seat) < watching;
         const int index = on ? watched[seat] : 0;

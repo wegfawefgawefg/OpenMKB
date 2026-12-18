@@ -24,7 +24,9 @@ if(NOT MSVC)
     target_compile_options(openmkb_world PRIVATE -Wall -Wextra)
 endif()
 
-# sim_hash.hpp: which simulation this build has, for replays (cmake/sim_hash.cmake)
+# sim_hash.hpp: which simulation this build has, all of it, for the netcode's same-build check
+# (cmake/sim_hash.cmake). stage_hash.hpp: only stage play, which replays and the boards go by
+# (cmake/stage_files.cmake, cmake/stage_hash.cmake)
 file(GLOB openmkb_world_headers CONFIGURE_DEPENDS
     src/math/*.hpp src/disc/*.hpp src/formats/*.hpp src/stage/*.hpp src/world/*.hpp)
 set(openmkb_sim_files ${openmkb_world_sources} ${openmkb_world_headers})
@@ -34,7 +36,15 @@ add_custom_command(OUTPUT "${openmkb_sim_hash}"
     COMMAND "${CMAKE_COMMAND}" "-DOUT=${openmkb_sim_hash}" "-DFILES=${openmkb_sim_files}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sim_hash.cmake"
     DEPENDS ${openmkb_sim_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/sim_hash.cmake" VERBATIM)
-add_custom_target(openmkb_sim_hash DEPENDS "${openmkb_sim_hash}")
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_files.cmake")
+openmkb_stage_files("${CMAKE_CURRENT_SOURCE_DIR}" openmkb_stage_play_files)
+set(openmkb_stage_hash "${CMAKE_CURRENT_BINARY_DIR}/generated/stage_hash.hpp")
+add_custom_command(OUTPUT "${openmkb_stage_hash}"
+    COMMAND "${CMAKE_COMMAND}" "-DOUT=${openmkb_stage_hash}" "-DROOT=${CMAKE_CURRENT_SOURCE_DIR}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_hash.cmake"
+    DEPENDS ${openmkb_stage_play_files} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_hash.cmake"
+        "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage_files.cmake" VERBATIM)
+add_custom_target(openmkb_sim_hash DEPENDS "${openmkb_sim_hash}" "${openmkb_stage_hash}")
 add_dependencies(openmkb_world openmkb_sim_hash)
 target_include_directories(openmkb_world PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/generated")
 

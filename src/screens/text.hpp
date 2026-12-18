@@ -97,6 +97,12 @@ enum class Font : std::uint8_t {
     rank2_places,         // 0x22: '1' to '5': 1st to 5th
     box2_spiky,           // 0x16: a spiky window's frame, as box2
     asc2_8x16,            // 1: small, black outline, as asc_8x16
+    rank2_bowl_num,       // 0x23: 20x28 digits, the bowling ranking's scores
+    boat2_clock_num,      // 0x6E: 16x20 digits, the clock
+    boat2_places,         // 0x70: '1' to '8', a place's big digit, as race2_places
+    boat2_players,        // 0x71: '1' to '@': 1P to 4P in four colours, as race2_players
+    boat2_num,            // 0x72: 16x16 digits and ; < as race2_num
+    boat2_lap_num,        // 0x78: digits and ':', as race2_lap_num
 };
 
 // \n starts a new line; each line is aligned by itself

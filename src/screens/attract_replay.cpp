@@ -36,6 +36,9 @@ static BuiltinReplay read_replay(std::span<const std::uint8_t> file, std::size_t
     replay.difficulty = std::min<int>(be8(file, at + 3), 2);
     replay.floor = be8(file, at + 4);
     replay.monkey = be8(file, at + 5) % 4;
+    for (int i = 0; i < 4; ++i) {
+        replay.player[i] = static_cast<char>(be8(file, at + 6 + static_cast<std::size_t>(i)));
+    }
     replay.grade = be_float(file, at + 0xC);
     replay.stage_clock = static_cast<std::int32_t>(be32(file, at + 0x30));
     replay.clock_ahead = static_cast<std::int16_t>(be16(file, at + 0x18)) - static_cast<std::int16_t>(be16(file, at + 0x1A));

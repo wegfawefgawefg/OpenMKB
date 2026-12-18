@@ -105,10 +105,18 @@ static void read_stage(Cutscene& cutscene, const Disc& disc, Renderer& renderer,
     find_thing_spheres(disc, *layout);
     load_stage2_view(stage.view, disc, *layout, renderer);
     stage.clock = std::make_unique<World>();
-    stage.clock->phase = StagePhase::play;
-    reset_groups(*stage.clock, *layout);
-    reset_group_clocks(*stage.clock, *layout, 0);
     stage.layout = std::move(layout);
+}
+
+// the stage and its background from their first step. decomp2: scnplay_load_stage (load_stage ends the
+// stage and background events and it starts them again, so every scene; event_stage_init clears the clock)
+static void restart_stage(CutsceneStage& stage, const Renderer& renderer) {
+    World& clock = *stage.clock;
+    clock.tick = 0;
+    clock.phase = StagePhase::play;
+    reset_groups(clock, *stage.layout);
+    reset_group_clocks(clock, *stage.layout, 0);
+    start_stage2_theme(stage.view, *stage.layout, renderer);
 }
 
 // init/common's models, the last place a scene's model is looked for
@@ -224,6 +232,9 @@ static void start_scene(Cutscene& cutscene, const Disc& disc, Renderer& renderer
     }
     const int stage = find_stage_index(cutscene, def.stage);
     cutscene.shown_stage = stage >= 0 && cutscene.stages[static_cast<std::size_t>(stage)].layout ? stage : -1;
+    if (cutscene.shown_stage >= 0) {
+        restart_stage(cutscene.stages[static_cast<std::size_t>(stage)], renderer);
+    }
     start_cutscene_apes(cutscene, disc, renderer);
 }
 
@@ -485,7 +496,7 @@ static void place_camera(Cutscene& cutscene, float at, Scene& scene) {
 }
 
 void draw_cutscene(Cutscene& cutscene, GameData& data, Renderer& renderer, const Ball2Models& balls, int wanted,
-                   float seconds, Frame& frame) {
+                   float seconds, FreeCamera& free, Frame& frame) {
     cutscene.aspect = static_cast<float>(renderer.width) / static_cast<float>(std::max(renderer.height, 1));
     if (wanted != cutscene.playing) {
         const int start_at = cutscene.start_at;
@@ -525,6 +536,7 @@ void draw_cutscene(Cutscene& cutscene, GameData& data, Renderer& renderer, const
 
     Scene scene;
     place_camera(cutscene, at, scene);
+    free_camera_take(free, scene); // or this machine's own eye
     std::uint32_t lit_by = 0; // the default group's
     if (cutscene.shown_stage >= 0) {
         const CutsceneStage& stage = cutscene.stages[static_cast<std::size_t>(cutscene.shown_stage)];

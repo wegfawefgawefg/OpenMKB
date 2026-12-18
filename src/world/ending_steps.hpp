@@ -5,7 +5,8 @@
 
 int ending_rand(World& world);             // decomp: rand() & 0x7FFF
 float ending_rand_float(World& world);     // decomp: RAND_FLOAT
-void ending_sound(World& world, int id);   // the original's number, for everyone
+void ending_sound(World& world, int id);   // decomp: u_play_sound_0, an id: the leader's monkey's voice
+void ending_row(World& world, int row);    // decomp: SoundReq, a row: that one monkey's voice
 
 void advanced_intro_init(World& world);
 void advanced_intro(World& world, const EndingMotions& motions);

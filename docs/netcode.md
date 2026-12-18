@@ -48,6 +48,12 @@ The host's World is the truth, so clients on other platforms only mispredict a l
 across Windows, Mac and Linux stops being a worry online. The sim stays deterministic on one machine for replays,
 quick retry, and the leaderboards' replay check.
 
+Two hashes say what a build simulates (cmake/world.cmake). `sim_hash` covers all of src/math, disc, formats, stage
+and world: two machines in a party must have the same one (with net_wire_version and sizeof(World)). `stage_hash`
+covers stage play only (cmake/stage_files.cmake): replays and the leaderboards' checkers go by it, so a menu or
+Story change doesn't orphan anyone's replays. The boards themselves go by `physics_epoch`
+(src/world/physics_epoch.hpp), which only the owner bumps (docs/backlog.md, Scoreboards).
+
 ## What stays from today
 
 Rooms, codes, the room list, NAT traversal and relay (rooms*, traversal*, socket*), World transfer in chunks

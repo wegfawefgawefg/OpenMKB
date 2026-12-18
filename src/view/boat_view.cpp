@@ -298,12 +298,9 @@ int boat_ball_kind(int screens) {
     return screens <= 1 ? 0 : screens == 2 ? 1 : 2;
 }
 
-void draw_boats(const BoatView& view, const Ball2Models& balls, const World& last, const World& world, int player,
-                int screens, float part, float aspect, Scene& scene) {
+void draw_boat_hulls(const BoatView& view, const Ball2Models& balls, const World& last, const World& world, int player,
+                     int screens, float part, Scene& scene) {
     const int kind = boat_ball_kind(screens);
-    draw_markers(view, last, world, player, part, aspect, scene);
-    draw_boat_wakes(view, world, scene);
-    draw_boat_sprays(view, part, scene);
     const BoatRace& race = world.boat;
     const bool same = last.screen == Screen::boat && last.boat.started == race.started;
     for (int i = 0; i < max_players && view.boats[kind][0] >= 0; ++i) {
@@ -322,10 +319,21 @@ void draw_boats(const BoatView& view, const Ball2Models& balls, const World& las
         rotate_z(m, turned(lb.rot_z, b.rot_z, part));
         const float size = lb.scale + (b.scale - lb.scale) * part;
         scale(m, {size, size, size});
-        // decomp2: draw_ball_model_colored: the shell and highlight of a half ball
-        add_model(scene, view.boats[kind][world.players[static_cast<std::size_t>(i)].ball_colour % 10], m).surface =
-            ball2_half_surface(balls, view.boat_centres[kind], scene);
+        // decomp2: draw_ball_model_colored: the shell and highlight of a half ball, drawn in its place
+        // (avdisp_draw_model_unculled_sort_none), so under the water that comes after it
+        ModelDraw& hull = add_model(scene, view.boats[kind][world.players[static_cast<std::size_t>(i)].ball_colour % 10], m);
+        hull.surface = ball2_half_surface(balls, view.boat_centres[kind], scene);
+        hull.sort = Sort::none;
     }
+}
+
+void draw_boats(const BoatView& view, const Ball2Models& balls, const World& last, const World& world, int player,
+                int screens, float part, float aspect, Scene& scene) {
+    draw_markers(view, last, world, player, part, aspect, scene);
+    draw_boat_wakes(view, world, scene);
+    draw_boat_sprays(view, part, scene);
+    draw_boat_hulls(view, balls, last, world, player, screens, part, scene);
+    const BoatRace& race = world.boat;
     // decomp2: fn_14_15FEC: sized by radius over the model's own
     for (const BoatThing& thing : race.things) {
         ModelId model = -1;

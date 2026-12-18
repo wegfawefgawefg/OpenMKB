@@ -42,4 +42,4 @@ void draw_cup_info2(Canvas& canvas, const World& world, int player);
 void draw_wind2(Canvas& canvas, const World& world, int player);
 std::string golf_call2(const World& world, const Golfer& golfer);
 // a short round at or under par: the box, its lines, EVEN PAR or UNDER PAR and the name plate
-void draw_round_end2(Canvas& canvas, const World& world, int player);
+void draw_golf_round_end(Canvas& canvas, const World& world, int player);

@@ -78,7 +78,7 @@ static void draw_bomb_pieces(Canvas& canvas, int steps, float part) {
     }
 }
 
-// decomp: hud_show_bomb, maingame_timer_seconds_sprite_main
+// decomp: hud_show_bomb, maingame_timer_seconds_sprite_main, draw_timer_bomb_fuse
 static void draw_clock(Canvas& canvas, const StageHud& hud) {
     // the bomb
     Look bomb;
@@ -90,6 +90,8 @@ static void draw_clock(Canvas& canvas, const StageHud& hud) {
     if (hud.out_of_time > 0) {
         draw_bomb_pieces(canvas, hud.out_of_time, canvas.part);
     } else {
+        const float clock = hud_ahead(static_cast<float>(hud.last_clock), static_cast<float>(hud.clock), canvas.part, 2);
+        draw_bomb_fuse(canvas, hud.spark, fuse_left(clock, static_cast<float>(hud.clock_full)), 320, 68);
         draw_bitmap(canvas, bmp_nml_icon_bombtimer, bomb);
         if (hud.clock <= 480) {
             bomb.colour = crack_colour(hud.clock);
@@ -519,7 +521,8 @@ void draw_stage_hud(Canvas& canvas, const StageHud& hud, float alpha) {
     if (!hud.rush && !hud.game2) {
         draw_bananas(canvas, hud);
     }
-    if (hud.bonus_floor) {
+    // game 2 counts them (info.c bananasLeft) but never shows them
+    if (hud.bonus_floor && !hud.game2) {
         draw_bananas_left(canvas, hud);
     }
     draw_moment(canvas, hud, t);

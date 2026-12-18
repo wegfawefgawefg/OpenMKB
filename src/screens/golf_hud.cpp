@@ -1,5 +1,6 @@
 // decomp: mini_golf_5.c
 #include "screens/golf_hud.hpp"
+#include "view/golf_view.hpp"
 #include "screens/prompts.hpp"
 
 #include "render/sprite_frame.hpp"
@@ -195,10 +196,13 @@ static void draw_cup_info(Canvas& canvas, const World& world, int player) {
 }
 
 // where a point of the hole is on the map, top right
-static void map_point(const Golf& golf, Vec3 at, float& x, float& y) {
-    const float scale = golf_map_scale / golf_map_reach(golf);
-    x = (640 + golf_map_left) / 2 + (at.x - golf.middle.x) * scale;
-    y = golf_map_half_height + (at.z - golf.middle.z) * scale;
+static void map_point(const World& world, Vec3 at, float& x, float& y) {
+    Vec3 middle;
+    float half = 0;
+    golf_map_area(world, middle, half);
+    const float scale = golf_map_half_height / half;
+    x = (640 + golf_map_left) / 2 + (at.x - middle.x) * scale;
+    y = golf_map_half_height + (at.z - middle.z) * scale;
 }
 
 // the map's frame and plate with the hole's number, and everyone on it.
@@ -211,11 +215,16 @@ static void draw_map(Canvas& canvas, const World& world, int player) {
                 {.x = 572, .y = 142, .align = Align::centre, .turn = -90, .colour = white});
     draw_bitmap(canvas, bmp_glf_radar_waku_b, {.x = 504, .y = 138, .colour = white});
     const int hole = golf.hole + 1;
-    draw_bitmap(canvas, bmp_glf_radar_hole, {.x = hole < 10 ? 512.0f : 510.0f, .y = 142, .colour = plate_blue});
-    draw_digits(canvas, bmp_glf_radar_num, 2, hole, hole < 10 ? 564 : 558, 142, 9, plate_blue, false);
+    if (golf.game == Game::two) { // the number, then HOLE. decomp2: golf_draw_hole_number
+        draw_digits(canvas, bmp_glf_radar_num, 2, hole, hole < 10 ? 512 : 509, 142, 9, plate_blue, false);
+        draw_bitmap(canvas, bmp_glf_radar_hole, {.x = hole < 10 ? 530.0f : 533.0f, .y = 142, .colour = plate_blue});
+    } else {
+        draw_bitmap(canvas, bmp_glf_radar_hole, {.x = hole < 10 ? 512.0f : 510.0f, .y = 142, .colour = plate_blue});
+        draw_digits(canvas, bmp_glf_radar_num, 2, hole, hole < 10 ? 564 : 558, 142, 9, plate_blue, false);
+    }
     // the cup, then everyone still playing, this player's on top
     float x = 0, y = 0;
-    map_point(golf, golf.cup, x, y);
+    map_point(world, golf.cup, x, y);
     draw_bitmap(canvas, bmp_glf_miniflag,
                 {.x = std::clamp(x, 508.0f, 624.0f), .y = std::clamp(y, 16.0f, 136.0f), .align = Align::centre_bottom,
                  .colour = white});
@@ -228,7 +237,7 @@ static void draw_map(Canvas& canvas, const World& world, int player) {
             golfer.state == GolferState::done || golfer.state == GolferState::out) {
             continue;
         }
-        map_point(golf, world.balls[i].pos, x, y);
+        map_point(world, world.balls[i].pos, x, y);
         const float scale = i == player ? 1.0f : 0.8f;
         x = std::clamp(x - 14 * scale, 502.0f, 640 - 28 * scale);
         y = std::clamp(y - 16 * scale, 0.0f, 120.0f);
@@ -283,6 +292,33 @@ static void draw_start(Canvas& canvas, const World& world, int watched, float t)
 }
 
 // decomp: golf_draw_result_banner
+// game 1's holed words: font 9 at its own size, top left where the decomp puts them; BIRDIE and HOLE IN
+// ONE stand still, PAR comes in from the left, BOGEY and CUP IN n bounce down. decomp: golf_draw_result_banner
+static void draw_result1(Canvas& canvas, int took, float bounce, float drop) {
+    switch (took) {
+    case 1:
+        draw_banner_text(canvas, "HOLE", 104, 48, 1, 1, white);
+        draw_banner_text(canvas, "IN", 428, 48, 1, 1, white);
+        draw_banner_text(canvas, "ONE", 212, 112, 1, 1, white);
+        break;
+    case 2:
+        draw_banner_text(canvas, "BIRDIE", 155, 80, 1, 1, white);
+        break;
+    case 3: {
+        const float slide = 212 + 320 * bounce;
+        draw_banner_text(canvas, "PAR", std::min(slide, 424 - slide), 80, 1, 1, white);
+        break;
+    }
+    case 4:
+        draw_banner_text(canvas, "BOGEY", 140, drop, 1, 1, white);
+        break;
+    default:
+        draw_banner_text(canvas, "CUP IN ", 104, drop, 1, 1, white);
+        draw_banner_text(canvas, std::to_string(took), 464, drop, 1, 1, white);
+        break;
+    }
+}
+
 static void draw_result(Canvas& canvas, const World& world, const Golfer& golfer, float t) {
     const int took = golfer.strokes[world.golf.hole];
     // it drops in and bounces to rest
@@ -302,6 +338,10 @@ static void draw_result(Canvas& canvas, const World& world, const Golfer& golfer
         const std::string call = golf_call2(world, golfer);
         const float fit = std::min(scale, 600 / std::max(1.0f, text_width(Font::asc_72x64, call)));
         banner_centred(canvas, call, 320, drop, fit, white);
+        return;
+    }
+    if (world.golf.game != Game::two) {
+        draw_result1(canvas, took, bounce, drop);
         return;
     }
     switch (took) {
@@ -381,7 +421,7 @@ static void draw_hud(Canvas& canvas, const World& world, int player, float alpha
     case GolfPhase::under_par:
     case GolfPhase::leaving:
         if (golf.scene) {
-            draw_round_end2(canvas, world, player);
+            draw_golf_round_end(canvas, world, player);
         } else if (golf.game != Game::two) {
             draw_golf_card(canvas, world, true);
         }
@@ -392,13 +432,29 @@ static void draw_hud(Canvas& canvas, const World& world, int player, float alpha
         break;
     }
     const int watched = watched_golfer(world, player);
+    // the hole-in-one replay: only REPLAY, blinking, and not over the second pass's holed pose.
+    // decomp: golf_draw's replay branch (font 9 at 0.4, mul colour 0xFFFF, globalAnimTimer % 60 > 30)
+    if (golf.replay != 0 && watched == golf.replayer) {
+        const bool holed = golf.replay == 2 && golf.golfers[watched].state == GolferState::holed;
+        if (!holed && world.tick % 60 > 30) {
+            draw_text(canvas, Font::asc_72x64, "REPLAY",
+                      {.x = 440, .y = 430, .scale_x = 0.4f, .scale_y = 0.4f, .colour = rgb(0x00, 0xFF, 0xFF)});
+        }
+        return;
+    }
     const Golfer& golfer = golf.golfers[watched];
-    const bool playing = golfer.in && golfer.state != GolferState::done;
+    // game 1 holed or given up: the result banner over the cup and nothing else. decomp: golf_draw_hud
+    // (golf_draw_hole_number and golf_draw_stroke_number not while GOLF_STATE_HOLED or _GIVE_UP)
+    const bool result_only = golf.game != Game::two &&
+                             (golfer.state == GolferState::holed || golfer.state == GolferState::gave_up);
+    const bool playing = golfer.in && golfer.state != GolferState::done && !result_only;
     // the corners; game 2 sets no pivots for its golf HUD, so its wide screen stretches it and the
     // left column goes where its own x does
     canvas.anchor = golf.game == Game::two ? pivot_anchor(24) : -1;
-    draw_stroke_panel(canvas, golfer.strokes[golf.hole] + (golfer.state <= GolferState::swing ? 1 : 0),
-                      hole_par(golf, golf.hole));
+    if (!result_only) {
+        draw_stroke_panel(canvas, golfer.strokes[golf.hole] + (golfer.state <= GolferState::swing ? 1 : 0),
+                          hole_par(golf, golf.hole));
+    }
     if (playing && golfer.state < GolferState::out) {
         if (golf.game == Game::two) {
             draw_cup_info2(canvas, world, watched);

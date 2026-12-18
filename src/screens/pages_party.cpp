@@ -96,7 +96,7 @@ static void alone_party_page(State& state, Ui& ui) {
         send_watch(state, !watching);
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
 }
@@ -117,8 +117,24 @@ static void online_party_page(State& state, Ui& ui) {
     ui.top = 158;
     ui.icons = true;
     ui_begin(ui, "Party", 4, 460);
-    const bool leave =
-        ui_row(ui, session.role == SessionRole::host ? "Close the party" : "Leave the party", true, Icon::quit);
+    if (ui_row(ui, "Who's here", true, Icon::party)) {
+        open_page(state, Page::members);
+    }
+    if (ui_row(ui, "Name: " + plain_text(state.settings.name), true, Icon::monkey)) {
+        start_typing(state, TextFor::name, state.settings.name);
+    }
+    if (const int step = ui_value(ui, "Players here", std::to_string(session.seats), true, Icon::players)) {
+        set_seats(state, std::clamp(session.seats + step, 1, net_max_seats));
+    }
+    if (const bool watching = watching_here(state);
+        (watching || others_play_there(state)) &&
+        ui_row(ui, watching ? "Play" : "Watch", !invader_here(state), watching ? Icon::play : Icon::find)) {
+        send_watch(state, !watching);
+    }
+    if (leads) {
+        invasions_row(state, ui, true, Option::invasions);
+        invasions_row(state, ui, true, Option::bot_invaders);
+    }
     // the lead goes to another
     if (leads) {
         std::string next = "-";
@@ -134,24 +150,9 @@ static void online_party_page(State& state, Ui& ui) {
             send_as_leader(state, {CommandKind::lead, static_cast<std::uint8_t>(next_player), 0});
         }
     }
-    if (ui_row(ui, "Name: " + plain_text(state.settings.name), true, Icon::monkey)) {
-        start_typing(state, TextFor::name, state.settings.name);
-    }
-    if (const int step = ui_value(ui, "Players here", std::to_string(session.seats), true, Icon::players)) {
-        set_seats(state, std::clamp(session.seats + step, 1, net_max_seats));
-    }
-    if (ui_row(ui, "Who's here", true, Icon::party)) {
-        open_page(state, Page::members);
-    }
-    if (const bool watching = watching_here(state);
-        (watching || others_play_there(state)) &&
-        ui_row(ui, watching ? "Play" : "Watch", !invader_here(state), watching ? Icon::play : Icon::find)) {
-        send_watch(state, !watching);
-    }
-    if (leads) {
-        invasions_row(state, ui, true, Option::invasions);
-        invasions_row(state, ui, true, Option::bot_invaders);
-    }
+    // leaving last
+    const bool leave =
+        ui_row(ui, session.role == SessionRole::host ? "Close the party" : "Leave the party", true, Icon::quit);
     ui_end(ui);
 
     // who is here, under the rows; the code over them

@@ -5,6 +5,7 @@
 // the names and the clock are here; the letters over the buttons are the view's
 // (view/name_entry_view.cpp), the words and the ranking the HUD's (screens/name_entry_screen.cpp).
 #include "math/vec.hpp"
+#include "world/inputs.hpp"
 
 #include <cstdint>
 
@@ -75,3 +76,50 @@ struct Stage;
 void start_name_entry(World& world);
 void step_name_entry(World& world, const Stage& stage);
 bool name_entry_is_sound(const NameEntry& names);
+
+// Game 1's party ranking (mini_ranking.c): Bowling's table after its podium, or straight after the card
+// alone with no place; those with a place type three letters on it, all at once, each on their own
+// machine's table, then A leaves. The table's rows are each machine's records (records_party1.cpp); the
+// letters typed, the slides and the clocks are here (name_entry1_party.cpp), drawn by
+// screens/party_ranking1_screen.cpp. decomp: struct RankState
+inline constexpr int ranking1_charset_size = 45;
+// decomp: rankingCharset: '\\' back, ']' done, '[' a space
+inline constexpr char ranking1_charset[ranking1_charset_size + 1] = "\\]ABCDEFGHIJKLMNOPQRSTUVWXYZ.!?&-@0123456789[";
+// rankModeInfo's order: Race's six courses, Target's 5, 10 and 15 rounds, Bowling, its Challenge, Golf
+inline constexpr int ranking1_modes = 12;
+inline constexpr int ranking1_bowling = 9, ranking1_challenge = 10;
+
+struct Ranking1Player {
+    char name[3];
+    std::int8_t char_pos;     // charPos: the letter being chosen, 3 the end
+    std::int8_t char_idx;     // charIdx: in ranking1_charset (at 3: 0 back, 1 done)
+    std::int8_t saved_idx[3]; // savedIdx: each letter's, for B
+    std::uint8_t entering;    // has a place and is typing (rankState.slot[i] >= 0 while flags & 1)
+    std::uint8_t placed;      // has a place in its machine's table: its row flashes after
+    std::uint8_t held_steps;  // controllerRepeatCounts: the same direction held
+    std::uint8_t held_dirs;   // last step's: 1 left, 2 right
+};
+
+struct PartyRanking1 {
+    std::uint8_t on;
+    std::uint8_t mode;         // ranking1_*
+    std::uint8_t players;      // playerCount
+    std::int8_t enter_fade;    // enterFade: 8 while typing, to 0 after
+    std::int8_t open_steps;    // unk8: A counts from 8
+    std::int8_t done_steps;    // unk9: A leaves from 60 after the last name
+    std::uint8_t leaving;      // A taken: the white fade
+    std::uint8_t leave_steps;
+    float bar_y;  // unk1C: the help bar, 412 up, 500 away
+    float rows_y; // unk20: the first row, 118 typing, 122 after
+    float row_gap; // unk24: 60 typing, 68 after
+    std::uint32_t anim; // globalAnimTimer from the open
+    Ranking1Player rows[max_players]; // by player
+};
+
+// the ranking up; with nobody typing when no one took a place
+void start_party_ranking1(World& world, int mode);
+// one step; true once A's fade is over (the menus next)
+bool step_party_ranking1(World& world);
+// the game's ranking mode for the world's game, -1 none
+int party_ranking1_mode(const World& world);
+bool party_ranking1_is_sound(const PartyRanking1& ranking);

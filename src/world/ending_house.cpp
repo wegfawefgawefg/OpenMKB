@@ -184,7 +184,7 @@ void expert_house(World& world) {
         if (actor.timer != 0) {
             actor.timer = static_cast<std::int16_t>(actor.timer - 1);
             if (actor.timer == 0) {
-                ending_sound(world, voices[actor.monkey & 3]);
+                ending_row(world, voices[actor.monkey & 3]);
             }
         }
     }
@@ -248,7 +248,7 @@ void expert_walk_in(World& world) {
         aim.eye_vel = {(2.0f - aim.eye.x) * per, (0.3f - aim.eye.y) * per, (z - aim.eye.z) * per};
         look_at_joint(aim, 3, 0, {0, 0, 0});
         if (ending.timer == 216) {
-            ending_sound(world, 0x199);
+            ending_row(world, 0x199);
         }
         break;
     }
@@ -281,7 +281,7 @@ void expert_break_in_init(World& world) {
     aim.eye_vel = {0, 0, 0};
     look_at_joint(aim, 3, 0, {0, 0, 0});
     ending_sound(world, 0x238);
-    ending_sound(world, 0x17B);
+    ending_row(world, 0x17B);
 }
 
 // decomp: ending_state_expert_breakin_main
@@ -290,21 +290,21 @@ void expert_break_in(World& world) {
     const EndingActor& actor = ending.actors[3];
     const int frame = actor.frame;
     if (actor.playing == 8 && frame == 0x2A) {
-        ending_sound(world, 0x181);
+        ending_row(world, 0x181);
     }
     if (actor.playing == 0xA) {
         if (frame == 1) {
-            ending_sound(world, 0x185);
+            ending_row(world, 0x185);
         }
         if (frame == 0x14 || frame == 0x24 || frame == 0x34 || frame == 0x44) {
             ending_sound(world, 0x238);
         }
     }
     if (actor.playing == 0xB && frame == 0xB2) {
-        ending_sound(world, 0x199);
+        ending_row(world, 0x199);
     }
     if (actor.playing == 0xE && (frame == 0x10 || frame == 0x2E)) {
-        ending_sound(world, 0x186);
+        ending_row(world, 0x186);
     }
     if (actor.motion == 0xB && frame > 0xC3) {
         // the view: free_house_ending_bananas, by the state
@@ -358,9 +358,9 @@ void expert_end(World& world) {
     case 150: {
         const float per = 1.0f / static_cast<float>(ending.timer - 90);
         aim.eye_vel = {-aim.eye.x * per, (-0.4f - aim.eye.y) * per, (2.6f - aim.eye.z) * per};
-        ending_sound(world, 0xEE);
-        ending_sound(world, 0x102);
-        ending_sound(world, 0x16D);
+        ending_row(world, 0xEE);
+        ending_row(world, 0x102);
+        ending_row(world, 0x16D);
         break;
     }
     case 90:
@@ -414,7 +414,7 @@ void expert_gorilla_camera(World& world) {
         aim.eye = {actor.pos.x, actor.pos.y - 0.5f, actor.pos.z - 2.0f};
         aim.eye_vel = {0, 0.15f * per, per};
         look_at_joint(aim, mine, 5, {0, 0, 0.6f});
-        ending_sound(world, 0x199);
+        ending_row(world, 0x199);
         break;
     }
     case 210:
@@ -431,7 +431,7 @@ void expert_gorilla_camera(World& world) {
         aim.look_vel = {0, 0, 0};
         break;
     case 66:
-        ending_sound(world, 0x188);
+        ending_row(world, 0x188);
         break;
     default:
         break;
@@ -484,7 +484,7 @@ void expert_ape_camera(World& world) {
         glide(ending, ending_glide_face, ending.timer - 66);
         break;
     case 66:
-        ending_sound(world, voices[mine]);
+        ending_row(world, voices[mine]);
         aim.eye_vel = {0, 0, 0};
         break;
     default:

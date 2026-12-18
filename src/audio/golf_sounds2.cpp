@@ -138,6 +138,10 @@ void play_golf_cue2(Audio& audio, const World& world, const Cue& cue, int player
         break;
     case GolfCue::holed:
         play(gave_up(world, who) ? 0x1D4 : cheer(score));
+        // decomp2: golf_main, holedFrames 1: an eagle or albatross starts golf_eagle (89) at 100 over the song
+        if (!gave_up(world, who) && (score == -2 || score == -3)) {
+            audio_song2_over(audio, 89);
+        }
         break;
     case GolfCue::holed_voice:
         play(gave_up(world, who) ? 0x12C : voice(score));

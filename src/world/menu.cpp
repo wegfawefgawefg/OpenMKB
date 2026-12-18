@@ -26,14 +26,14 @@ int menu_count(const World& world, MenuPage page) {
     case MenuPage::tennis:
         return 1 + game_options(world, options_of_page(page)).count; // Start, then the options
     case MenuPage::first:
-        return first_theatre + 1;
+        return first_items;
     case MenuPage::main:
         return main_items;
     case MenuPage::party_games:
         return party_games_count;
     case MenuPage::modes:
-        // and Practice, and the course's Extra
-        return course_modes + 1 + (course_extra(static_cast<Course>(world.rush.picked_course)) != Course::none ? 1 : 0);
+        // and Practice
+        return course_modes + 1;
     case MenuPage::practice_floors:
         return practice_count(world, static_cast<Course>(world.rush.picked_course));
     case MenuPage::story_stages:
@@ -78,6 +78,25 @@ bool menu_ready(MenuPage page, int item) {
     return false;
 }
 
+static constexpr Course main_courses[main_items] = {
+    Course::beginner,        Course::advanced,        Course::expert,        Course::master,
+    Course::beginner_extra,  Course::advanced_extra,  Course::expert_extra,  Course::story,
+    Course::beginner2,       Course::advanced2,       Course::expert2,       Course::master2,
+    Course::beginner2_extra, Course::advanced2_extra, Course::expert2_extra, Course::master2_extra};
+
+Course main_course(int item) {
+    return item >= 0 && item < main_items ? main_courses[item] : Course::beginner;
+}
+
+int main_item(Course course) {
+    for (int item = 0; item < main_items; ++item) {
+        if (main_courses[item] == course) {
+            return item;
+        }
+    }
+    return main_beginner;
+}
+
 void open_menu(World& world, MenuPage page, int cursor) {
     const std::uint8_t held = world.menu.held_steps;
     world.menu = {};
@@ -93,6 +112,7 @@ void go_to_menu(World& world) {
     world.end = StageEnd::none;
     world.screen = Screen::menu;
     world.theatre = 0;
+    world.story_watch = 0;
     open_menu(world, world.menu.page, world.menu.cursor);
     world.menu.back = 1;
 }
@@ -115,22 +135,12 @@ static void take_item(World& world) {
             }
             break;
         }
-        world.rush.picked_course = static_cast<std::uint8_t>(
-            item == main_master    ? static_cast<int>(Course::master)
-            : item < main_first2   ? static_cast<int>(Course::beginner) + item
-            : item == main_master2 ? static_cast<int>(Course::master2)
-                                   : static_cast<int>(Course::beginner2) + item - main_beginner2);
+        world.rush.picked_course = static_cast<std::uint8_t>(main_course(item));
         open_menu(world, MenuPage::modes, static_cast<int>(world.rush.next));
         break;
     case MenuPage::modes:
         if (item == course_modes) {
             open_menu(world, MenuPage::practice_floors, 0);
-            break;
-        }
-        if (item > course_modes) {
-            // the course's Extra, straight away, as the original
-            world.rush.next = CourseMode::original;
-            start_course(world, course_extra(static_cast<Course>(world.rush.picked_course)));
             break;
         }
         world.rush.next = static_cast<CourseMode>(item);
@@ -232,7 +242,10 @@ bool menu_starts_play(const World& world, MenuPage page, int item) {
     if (page == MenuPage::modes) {
         return item != course_modes;
     }
-    return page == MenuPage::practice_floors || (is_options_page(page) && item == start_row);
+    // Story too: its row is a start screen (flag 0x100), black over 60 into Story's own mode.
+    // decomp2: g_called_when_fading_to_storymode, scen_mode.c dmd_scen_1st_init
+    return page == MenuPage::practice_floors || (is_options_page(page) && item == start_row) ||
+           (page == MenuPage::main && item == main_story);
 }
 
 int menu_take_steps(const World& world) {
@@ -288,14 +301,7 @@ static void go_back(World& world) {
         open_menu(world, MenuPage::first, first_main);
         break;
     case MenuPage::modes:
-        if (course_game(static_cast<Course>(world.rush.picked_course)) == Game::two) {
-            const int course = world.rush.picked_course - static_cast<int>(Course::beginner2);
-            open_menu(world, MenuPage::main, main_beginner2 + (course >= 3 ? 3 : course));
-        } else {
-            const auto course = static_cast<Course>(world.rush.picked_course);
-            open_menu(world, MenuPage::main,
-                      course == Course::master ? main_master : world.rush.picked_course - static_cast<int>(Course::beginner));
-        }
+        open_menu(world, MenuPage::main, main_item(static_cast<Course>(world.rush.picked_course)));
         break;
     case MenuPage::party_games:
         open_menu(world, MenuPage::first, first_party_games);
@@ -390,18 +396,27 @@ static int neighbor(const World& world, const Menu& menu, int dx, int dy) {
                    : first_party + stepped(menu.cursor - first_party, dx, small);
     }
     if (menu.page == MenuPage::main) {
-        // game 1's four over game 2's five, game 1's centred: each sits between two of game 2's
-        const int top_count = main_first2, bottom_count = main_items - main_first2;
-        const bool top = menu.cursor < main_first2;
+        // four rows (world.hpp main_row): up and down to the nearest column of the next row, a tie
+        // towards the middle
+        const int row = main_row(menu.cursor);
         if (dy != 0) {
-            if (top == (dy < 0)) {
+            const int to = row + dy;
+            if (to < 0 || to > 3) {
                 return menu.cursor;
             }
-            const int at = menu.cursor - main_first2;
-            return top ? main_first2 + (menu.cursor < 2 ? menu.cursor : menu.cursor + 1)
-                       : std::min(at < 2 ? at : at - 1, top_count - 1);
+            const int column = main_column(menu.cursor);
+            int best = menu.cursor, best_far = 1 << 20;
+            for (int item = main_row_first[to]; item < main_row_first[to + 1]; ++item) {
+                const int far = 16 * std::abs(main_column(item) - column) + std::abs(main_column(item) - 4);
+                if (far < best_far) {
+                    best = item;
+                    best_far = far;
+                }
+            }
+            return best;
         }
-        return top ? stepped(menu.cursor, dx, top_count) : main_first2 + stepped(menu.cursor - main_first2, dx, bottom_count);
+        const int first = main_row_first[row];
+        return first + stepped(menu.cursor - first, dx, main_row_first[row + 1] - first);
     }
     if (menu.page == MenuPage::party_games) {
         // rows of six: game 1's, then game 2's two
@@ -492,6 +507,11 @@ void step_menu(World& world) {
         world.story_world = static_cast<std::uint8_t>(to);
         open_menu(world, MenuPage::story_stages, story_next(world, to, story_stages - 1));
         add_cue(world, CueKind::menu_move, world.leader, world.menu.cursor, {});
+        return;
+    }
+    // ours: Y plays the world's scene (board_scene), and the board is back after it
+    if (menu.page == MenuPage::story_stages && (pressed & button_y)) {
+        watch_story_scene(world);
         return;
     }
     if (pressed & button_a) {

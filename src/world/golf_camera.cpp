@@ -129,12 +129,23 @@ static void cup_view(World& world, Golfer& golfer, PlayCamera& camera, const Bal
     look_at(camera, {cup.x + away * golfer.eye.x, cup.y + 10, cup.z + away * golfer.eye.z}, at);
 }
 
-// decomp: golf_camera_play GOLF_CAM_HOLED
-static void front(const World& world, const Golfer& golfer, PlayCamera& camera, const Ball& ball) {
+// decomp: golf_camera_play GOLF_CAM_HOLED; `scene`: GOLF_CAM_HOLED_2, game 1's bonus scene, the same without
+// the look's drop
+static void front(const World& world, const Golfer& golfer, PlayCamera& camera, const Ball& ball, bool scene) {
     const Angle round = static_cast<Angle>(golfer.yaw + 0x8000);
-    if (golfer.state == GolferState::holed && golfer.strokes[world.golf.hole] <= 3) {
+    // the ball flies off: the camera stays and looks at it. decomp: golf_ball_holed(_2)'s
+    // GOLF_CAM_LOOK_AT_BALL at the end of its wait
+    const int strokes = golfer.strokes[world.golf.hole];
+    const int fly_at = world.golf.replay == 2 ? 60 : holed_fly_at(strokes);
+    if (!scene && golfer.state == GolferState::holed && strokes <= 3 && golfer.state_steps >= fly_at) {
+        look_at(camera, camera.eye, ball.pos);
+        return;
+    }
+    if ((scene || golfer.state == GolferState::holed) && strokes <= 3) {
         behind_ball(camera, ball, round, true, world.golf.game == Game::two);
-        camera.look_at.y -= 0.5f;
+        if (!scene) {
+            camera.look_at.y -= 0.5f;
+        }
         camera.eye.y += 0.5f;
         look_at(camera, camera.eye, camera.look_at);
         return;
@@ -228,6 +239,10 @@ void step_golf_camera(World& world, const Stage& stage, int player) {
         if (world.golf.steps < golf_scene_steps) {
             return;
         }
+        if (golfer.in && ball.used && world.golf.game == Game::one) {
+            front(world, golfer, camera, ball, true); // decomp: mini_golf.c resultTimer's GOLF_CAM_HOLED_2
+            return;
+        }
         // decomp2: golf camera 19: in front of the monkey, a little higher
         if (golfer.in && ball.used) {
             behind_ball(camera, ball, static_cast<Angle>(golfer.yaw + 0x8000), true, true);
@@ -248,10 +263,12 @@ void step_golf_camera(World& world, const Stage& stage, int player) {
         return;
     }
     // the camera follows the stroke: a moment behind, then drifting on, then to one side, the cup
+    // (the replay's roll skips the cup's view: golf_main GOLF_STATE_REPLAY_ROLL never reaches check_cup)
+    const bool replaying = world.golf.replay != 0 && world.golf.replayer == player;
     if (golfer.state == GolferState::roll && golfer.camera != GolfCamera::still) {
         const bool two = world.golf.game == Game::two;
         const bool low = !two || (ball.on_ground && std::fabs(ball.vel.y) < 0.05f);
-        if (cup_distance(world, player) < 25 && golfer.camera != GolfCamera::cup && low) {
+        if (cup_distance(world, player) < 25 && golfer.camera != GolfCamera::cup && low && !replaying) {
             golfer.camera = GolfCamera::cup;
             golfer.camera_steps = 1;
         } else if (golfer.camera == GolfCamera::flight && golfer.camera_steps > 30) {
@@ -261,7 +278,7 @@ void step_golf_camera(World& world, const Stage& stage, int player) {
             golfer.camera = GolfCamera::beside;
             golfer.camera_steps = 1;
         }
-    } else if (golfer.state == GolferState::stopped || golfer.state == GolferState::ready ||
+    } else if ((golfer.state == GolferState::stopped && !replaying) || golfer.state == GolferState::ready ||
                golfer.state == GolferState::waiting) {
         golfer.camera = GolfCamera::behind;
     }
@@ -299,10 +316,31 @@ void step_golf_camera(World& world, const Stage& stage, int player) {
         cup_view(world, golfer, camera, ball);
         break;
     case GolfCamera::front:
-        front(world, golfer, camera, ball);
+        front(world, golfer, camera, ball, false);
         break;
     case GolfCamera::still:
         break;
     }
     camera.eye_vel = camera.eye - was;
+}
+
+// the hole-in-one replay's second pass: from beyond the cup on the side picked as it began, and
+// behind the ball. decomp: golf_camera_cup_fixed, golf_camera_behind_ball
+void step_replay_cameras(World& world, const Stage& stage) {
+    (void)stage;
+    const Golf& golf = world.golf;
+    if (golf.replay != 2) {
+        return;
+    }
+    const Ball& ball = world.balls[golf.replayer];
+    const Vec3 cup = golf.cup;
+    const Vec3 at = {(ball.pos.x + cup.x) / 2, static_cast<float>((ball.pos.y + (cup.y + 1.46)) / 2),
+                     (ball.pos.z + cup.z) / 2};
+    const float away = std::max(distance(at, ball.pos) / (sine(0x1555) / cosine(0x1555)), 9.0f);
+    look_at(world.golf_cameras[0],
+            {cup.x + away * golf.replay_way.x, cup.y + 10, cup.z + away * golf.replay_way.z}, at);
+    PlayCamera& behind = world.golf_cameras[1];
+    const Vec3 was = behind.eye;
+    behind_ball(behind, ball, chase_yaw(behind, ball), false, false);
+    behind.eye_vel = behind.eye - was;
 }

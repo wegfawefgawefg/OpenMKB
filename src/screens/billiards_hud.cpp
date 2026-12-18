@@ -283,12 +283,13 @@ static void draw_lag(Canvas& canvas, const World& world) {
         canvas.group_y = 19;
         const float moving = billiards.steps >= 30 ? shooter.power_step * canvas.part : 0;
         const float part = std::clamp(shooter.power + moving, 0.0f, 1.0f);
-        // the box the ball sits in (the original turns the 3D ball in it; ours is the cue ball's picture)
+        // the box the ball sits in: game 2's ape turning in its ball is 3D (view/billiards_view.cpp
+        // draw_lag_spin_balls); game 1's lag has the cue ball's picture
         draw_bitmap(canvas, box, {.x = x, .y = 19});
         const bool two = canvas.bil2;
-        canvas.bil2 = false; // game 2's sheet has no cue ball: game 1's
-        draw_cell(canvas, bmp_bil_nextball, 5, 2, 9, {.x = x + 36, .y = 51, .align = Align::centre});
-        canvas.bil2 = two;
+        if (!two) {
+            draw_cell(canvas, bmp_bil_nextball, 5, 2, 9, {.x = x + 36, .y = 51, .align = Align::centre});
+        }
         draw_bitmap(canvas, frame, {.x = x + 76, .y = 43});
         const Picture picture = find_picture(canvas, bar);
         if (picture.width > 0) {

@@ -16,10 +16,8 @@
 
 static constexpr int most_runs = 99;
 static constexpr int mercy_runs = 10;
-static constexpr int wheel_fields = 10;
-static constexpr int wheel_show_steps = 100;
 static constexpr int change_steps = 120;
-static constexpr int game_set_steps = 150;
+static constexpr int game_set_steps = 120; // decomp2: bb_match_game_set_init
 static constexpr int results_wait_steps = 90;
 static constexpr int results_steps = 60 * 40;
 static constexpr int skip_steps = 30; // A goes on after this
@@ -37,8 +35,6 @@ static constexpr std::uint8_t pocket_kinds[baseball_draws][baseball_pockets] = {
 };
 // the jump boards raised, a bit each, right to left. decomp2: bbRampsUp
 static constexpr std::uint8_t ramps_up[baseball_draws] = {0x2A, 0x70, 0x07, 0x41, 0x00, 0x1C, 0x7F, 0x2A};
-// the wheel's fields to draws. decomp2: bb_wheel_result
-static constexpr std::uint8_t wheel_draws[wheel_fields] = {4, 5, 6, 3, 1, 2, 0, 0, 0, 0};
 // the pockets' middles, right to left. decomp2: bbPocketRects
 static constexpr Vec3 pocket_places[baseball_pockets] = {
     {23.58f, -1, -25.82f}, {20.8f, -1, -33.86f}, {15.49f, -1, -40.1f}, {8.33f, -1, -44.125f}, {0, -1, -45.65f},
@@ -156,11 +152,11 @@ static void start_half(World& world) {
     baseball.bases = 0;
     baseball.swung = 0;
     baseball.cpu_chosen = 0; // decomp2: bb_cpu_change_sides
-    baseball.wheel_angle = static_cast<std::uint16_t>(random_part(world) * 65535);
     BaseballSide& batting = baseball.sides[static_cast<std::size_t>(baseball_batting(baseball))];
     batting.inning_runs[std::min<std::size_t>(baseball.inning, baseball_most_innings - 1)] = 0;
     take_roles(world);
     go_to(baseball, BaseballPhase::wheel);
+    start_lot(world);
 }
 
 // decomp2: bb_camera_title_init (the eye, turned -0x160B and -0xD27), bb_title_ball_init: the balls 3 in front
@@ -374,22 +370,33 @@ void baseball_rule(World& world, BaseballCall call) {
     go_to(baseball, BaseballPhase::call);
 }
 
-static int call_steps(BaseballCall call) {
-    switch (call) {
+// how long a call is shown: the original's states wait for its pictures (bb_sprite.c's times), then
+// the runs come in a run_steps apart (ours has no runners) or the runners go round the map a base in
+// 68 steps. decomp2: bb_match_*_main, bb_count_call_draw, hit_draw, homerun_draw, bb_match_advance_main
+static int call_steps(const Baseball& baseball) {
+    constexpr int run_steps = 60, base_steps = 68, map_zoom = 16;
+    const int runs = baseball.runs_in;
+    const int coming = runs > 0 ? run_steps * (runs + 1) : 0;
+    switch (baseball.call) {
     case BaseballCall::home_run:
-        return 300;
+        return 72 + 300 + coming;
     case BaseballCall::single:
     case BaseballCall::double_:
-    case BaseballCall::triple:
-        return 150;
+    case BaseballCall::triple: {
+        const int bases = static_cast<int>(baseball.call) - static_cast<int>(BaseballCall::single) + 1;
+        return 176 + (runs > 0 ? coming : map_zoom + base_steps * bases + map_zoom);
+    }
     case BaseballCall::strikeout:
-        return 180;
+        return 56 + 180;
     case BaseballCall::out:
     case BaseballCall::caught:
+        return baseball.outs >= 3 && !over(baseball) ? 256 : 96;
     case BaseballCall::walk:
-        return 120;
+        return 216 + coming;
+    case BaseballCall::foul:
+        return 144;
     default:
-        return 70;
+        return 96;
     }
 }
 
@@ -411,35 +418,9 @@ static bool anyone_pressed(const World& world) {
     return false;
 }
 
-// the batting side's batter stops it; the computer after a moment. decomp2: bb_lot_*
-static void step_lot(World& world) {
-    Baseball& baseball = world.baseball;
-    if (!baseball.swung) {
-        baseball.wheel_angle = static_cast<std::uint16_t>(baseball.wheel_angle + baseball_wheel_turn);
-        const bool computer = baseball.batter >= max_players;
-        const bool idle = !computer && count_idle_turn(world, baseball.batter, true);
-        if ((baseball.steps > 20 && pressed(world, baseball.batter, button_a)) || idle ||
-            (computer && baseball.steps > 11 + baseball.inning % 3 * 9)) {
-            baseball.swung = 1;
-            baseball.steps = 0;
-            const int field = baseball.wheel_angle * wheel_fields / 65536;
-            baseball.draw = wheel_draws[field];
-            if (baseball.draw == 0 && baseball.inning == 6) {
-                baseball.draw = 7; // the lucky seventh
-            }
-            add_baseball_cue(world, BaseballCue::wheel_stop, baseball.draw);
-        }
-        return;
-    }
-    if (baseball.steps > wheel_show_steps || (baseball.steps > skip_steps && anyone_pressed(world))) {
-        baseball.swung = 0;
-        start_pitch(world);
-    }
-}
-
 static void step_call(World& world) {
     Baseball& baseball = world.baseball;
-    if (baseball.steps < call_steps(baseball.call) && !(baseball.steps > skip_steps && anyone_pressed(world))) {
+    if (baseball.steps < call_steps(baseball) && !(baseball.steps > skip_steps && anyone_pressed(world))) {
         return;
     }
     if (over(baseball)) {
@@ -457,7 +438,7 @@ static void look(Baseball& baseball, Vec3 eye, Vec3 at, float ease) {
     baseball.look_at = baseball.look_at + (at - baseball.look_at) * ease;
 }
 
-// the one camera. decomp2: bb_camera.c states 0 (ready), 1 (play), 5 (change), 8 (wheel)
+// the one camera. decomp2: bb_camera.c states 0 (ready), 1 (play), 2 (title), 5 (change), 8 (the draw)
 static void step_camera(World& world) {
     Baseball& baseball = world.baseball;
     const Vec3 ball = world.balls[baseball_ball].pos;
@@ -465,8 +446,7 @@ static void step_camera(World& world) {
     case BaseballPhase::title:
         look(baseball, title_eye, {-5.2319f, 4.6554f, -7.6082f}, 1.0f);
         break;
-    case BaseballPhase::wheel:
-        look(baseball, {0, 5.5f, -14.5f}, {0, 2, -45}, baseball.halves == 0 && baseball.steps < 2 ? 1.0f : 0.1f);
+    case BaseballPhase::wheel: // the title's or the change's stays; then the draw's own (baseball_lot.cpp)
         break;
     case BaseballPhase::ready:
     case BaseballPhase::wind_up:
@@ -496,7 +476,9 @@ static void step_camera(World& world) {
         look(baseball, eye, ball, 0.1f);
         break;
     }
-    case BaseballPhase::change:
+    case BaseballPhase::change: // up at the sky over the outfield fence. decomp2: bb_camera_change_init
+        look(baseball, {0, 7.3f, -23}, {0, 8.4147f, -32.9377f}, 1.0f); // turned up 0x48D
+        break;
     case BaseballPhase::game_set:
     case BaseballPhase::results:
         look(baseball, {0, 9, 10}, {0, 0, -16}, 0.05f);
@@ -533,9 +515,14 @@ void step_baseball(World& world, GameData& data) {
     case BaseballPhase::title:
         step_title(world);
         break;
-    case BaseballPhase::wheel:
-        step_lot(world);
+    case BaseballPhase::wheel: {
+        // the batter stops it (the computer by its timer); anyone hides the result. decomp2: bb_lot_input_*
+        const bool computer = baseball.batter >= max_players;
+        const bool stop = !computer && ((baseball.lot_input == 1 && pressed(world, baseball.batter, button_a)) ||
+                                        (baseball.lot_input == 1 && count_idle_turn(world, baseball.batter, true)));
+        step_lot(world, data, stop, baseball.lot_input == 2 && anyone_pressed(world));
         break;
+    }
     case BaseballPhase::ready:
     case BaseballPhase::wind_up:
     case BaseballPhase::pitch:
@@ -587,8 +574,10 @@ bool baseball_is_sound(const World& world) {
     const auto who = [](std::uint8_t player) { return player <= baseball_computer; };
     bool sound = b.phase <= BaseballPhase::results && b.call <= BaseballCall::play_ball &&
                  b.inning < baseball_most_innings && b.half <= 1 && b.first <= 1 && b.outs <= 3 && b.balls <= 4 &&
-                 b.strikes <= 3 && b.bases <= 7 && b.draw < baseball_draws && b.formation < baseball_formations &&
-                 b.title_out <= 1 &&
+                 b.strikes <= 3 && b.bases <= 7 && b.draw < baseball_draws && b.wheel_draw < baseball_draws && b.formation < baseball_formations &&
+                 b.title_out <= 1 && b.lot <= BaseballLot::fade && b.lot_input <= 2 && b.arrow_state <= 2 &&
+                 b.arrow_frame < 20 && b.stop_field < baseball_wheel_fields && b.wheel_y >= 0 && b.wheel_y <= 6 &&
+                 b.rail_time >= 0 && b.rail_time <= 80 && b.arrow_speed >= 0 && b.arrow_speed < 70000 &&
                  who(b.batter) && who(b.pitcher) && (b.holder < baseball_fielders || b.holder == 0xFF) &&
                  (b.pocket < baseball_pockets || b.pocket == 0xFF) && b.chaser < baseball_fielders &&
                  (b.winner <= 2 || b.winner == 0xFF) && world.baseball_rules.innings < 9 &&

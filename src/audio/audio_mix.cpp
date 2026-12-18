@@ -31,7 +31,8 @@ static float between(float a, float b, float c, float d, float t) {
 static void mix_sound(Audio& audio, PlayingSound& sound, float* out, int frames) {
     const BankSample& sample = *sound.sample;
     // both games play effects at 90 of 100
-    const float gain = volume_gain(sound.volume * sound.level * 0.9f) *
+    // a jingle's side is at its song's own level, as the songs are (mix_stream)
+    const float gain = (sound.song ? sound.volume * sound.level : volume_gain(sound.volume * sound.level * 0.9f)) *
                        audio.bus_volume[static_cast<int>(sound.bus)] / 32768.0f;
     const float left = gain * pan_gain(-sound.pan);
     const float right = gain * pan_gain(sound.pan);
@@ -147,7 +148,7 @@ static bool mix_stream(Audio& audio, MusicStream& stream, const float* levels, f
     return !(stream.ended && stream.at >= last);
 }
 
-static void mix_music(Audio& audio, float* out, int frames) {
+static void mix_songs(Audio& audio, float* out, int frames) {
     MusicState& music = audio.music;
     change_song(music);
     float levels[mix_block];
@@ -189,6 +190,19 @@ static void mix_music(Audio& audio, float* out, int frames) {
         stream.track = no_track;
         stream.ready = false;
     }
+}
+
+// the songs, and how loud they came out, for what moves to them (the music page's monkeys)
+static void mix_music(Audio& audio, float* out, int frames) {
+    float before[mix_block * 2];
+    std::copy_n(out, frames * 2, before);
+    mix_songs(audio, out, frames);
+    float peak = 0;
+    for (int i = 0; i < frames * 2; ++i) {
+        peak = std::max(peak, std::abs(out[i] - before[i]));
+    }
+    MusicState& music = audio.music;
+    music.meter = std::max(std::min(peak, 1.0f), music.meter * std::pow(0.5f, static_cast<float>(frames) / 6000.0f));
 }
 
 // The master limiter: loud stacks (guns, crowds on music) are turned down smoothly instead of

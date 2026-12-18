@@ -17,7 +17,7 @@
 #include <cstdio>
 #include <string>
 
-inline constexpr int goal_steps = 120; // GOAL stays up, then the place
+inline constexpr int goal_steps = 120; // a racer over the line slows this long, and floats up this long
 inline constexpr int result_row_height = 28;
 
 Hud make_hud(Canvas& canvas) {
@@ -294,7 +294,9 @@ static Font big_font(const Race& race) {
 static void draw_start(Hud& hud, const Race& race, const Racer& racer) {
     Canvas& canvas = hud.canvas;
     const float middle_y = by_cell(hud, 240, 120, 120);
-    if (race.phase == RacePhase::intro && race.mode == RaceMode::grand_prix && race.phase_steps < 126) {
+    // game 2's round and course name are race_hud2.cpp's banner, and it has no READY
+    const bool two = race.game == Game::two;
+    if (!two && race.phase == RacePhase::intro && race.mode == RaceMode::grand_prix && race.phase_steps < 126) {
         Look look = at(hud, 320, middle_y, Side::middle, Align::centre, 0.6f);
         look.colour = rgb(255, 200, 0, std::min(static_cast<float>(race.phase_steps) / 15, 1.0f));
         draw_text(canvas, big_font(race), print("ROUND %d", race.round + 1), look);
@@ -304,7 +306,7 @@ static void draw_start(Hud& hud, const Race& race, const Racer& racer) {
         const float left_now = std::max(static_cast<float>(race.phase_steps) - hud.alpha, 0.0f);
         const float up = static_cast<float>(race_ready_steps) - left_now;
         const int left = static_cast<int>(left_now);
-        if (up < ready_banner_steps) {
+        if (!two && up < ready_banner_steps) {
             draw_ready_banner(canvas, up);
         }
         if (left < 180 && left > 10) {
@@ -354,7 +356,12 @@ static void draw_finish(Hud& hud, const Race& race, const Racer& racer) {
     }
     Canvas& canvas = hud.canvas;
     const float middle = by_cell(hud, 320, 320, 160);
-    if (racer.finish_steps < goal_steps) {
+    // GOAL stays up until the ball is on its podium, or rolls on unplaced (race_ball_podium_init and
+    // race_ball_unplaced_init take it down and put up the place): 120 steps slowing, then 120 floating up
+    const bool placed = racer.state == RacerState::podium || racer.state == RacerState::unplaced ||
+                        racer.state == RacerState::unplaced_fallen;
+    const int plate_at = racer.state == RacerState::podium ? 2 * goal_steps : goal_steps;
+    if (!placed || racer.finish_steps < plate_at) {
         Look look = at(hud, middle, by_cell(hud, 240, 120, 120), Side::middle, Align::centre, by_cell(hud, 1, 0.7f, 0.5f));
         const float left = std::max(24 - static_cast<float>(racer.finish_steps) - hud.alpha, 0.0f) / 24;
         const float flash = 1 - std::abs(2 * (left - 0.5f));
@@ -362,10 +369,10 @@ static void draw_finish(Hud& hud, const Race& race, const Racer& racer) {
         draw_bitmap(canvas, bmp_rac_goal, look);
         return;
     }
-    const float steps = static_cast<float>(racer.finish_steps - goal_steps) + hud.alpha;
+    const float steps = static_cast<float>(racer.finish_steps - plate_at) + hud.alpha;
     const float coming = std::max(20 - steps, 0.0f);
     const float size = by_cell(hud, 1, 0.8f, 0.8f);
-    const float y = by_cell(hud, 340, 150, 150);
+    const float y = by_cell(hud, 375, 150, 150); // decomp: race_hud_place_result's 375 alone
     Look look = at(hud, middle, y, Side::middle, Align::centre, size * (1 + coming / 10));
     look.colour.a = 1 - coming / 20;
     if (racer.place == 1) {
@@ -387,7 +394,8 @@ static void draw_finish(Hud& hud, const Race& race, const Racer& racer) {
     } else {
         draw_text(canvas, Font::asc_72x64, ordinal(racer.place), look);
     }
-    Look line = at(hud, middle + 20 + coming, y + 2 + 25 * size + 27 * size, Side::middle, Align::left_centre);
+    // the words centred on 20 right of the place, 2 + 25 x its size under it, the next line 20 lower
+    Look line = at(hud, middle + 20 + coming, y + std::floor(2 + 25 * size), Side::middle, Align::centre_top);
     line.colour.a = look.colour.a;
     const bool points = race.mode == RaceMode::grand_prix;
     const int index = static_cast<int>(&racer - race.racers.data());
@@ -398,19 +406,13 @@ static void draw_finish(Hud& hud, const Race& race, const Racer& racer) {
 }
 
 // who came where. decomp: race_hud_result_rows
+// a grand prix's standings between rounds, over the whole window
 static void draw_results(Canvas& canvas, const World& world) {
     const Race& race = world.race;
     canvas.anchor = 0;
-    // after TIME OVER has gone
-    const int since = (race_is_last_round(race) ? race_result_steps : race_round_result_steps) - race.phase_steps -
-                      (race.out_of_time ? time_over_banner_steps - 30 : 0);
-    if (since < 0) {
-        return;
-    }
-    const bool points = race.mode == RaceMode::grand_prix;
+    const int since = race_round_result_steps - race.phase_steps;
     for (int row = 0; row < count_racers(race); ++row) {
         const int index = race.by_place[row];
-        const Racer& racer = race.racers[index];
         const float coming = std::max(20 + 4 * row - since, 0);
         const float x = 167 + coming;
         const float y = 236 + result_row_height * static_cast<float>(row);
@@ -420,30 +422,71 @@ static void draw_results(Canvas& canvas, const World& world) {
         draw_bitmap(canvas, bmp_rac_rap_mark, plate);
         Look text = at(x + 3, y + 3);
         text.colour.a = plate.colour.a;
-        draw_text(canvas, Font::race_lap_mark_num, print("%d", racer.place), text);
+        draw_text(canvas, Font::race_lap_mark_num, print("%d", race.racers[index].place), text);
         text.y = y + 4;
         text.x = x + 171;
-        draw_text(canvas, Font::race_18x16,
-                  points           ? print("%2d POINTS", race.points[index])
-                  : racer.finished ? time_text(racer.total_steps)
-                                   : std::string("RETIRE"),
-                  text);
+        draw_text(canvas, Font::race_18x16, print("%2d POINTS", race.points[index]), text);
         text.x = x + 27;
         text.colour = plate.colour;
         draw_text(canvas, Font::race_18x16, racer_name(world, index), text);
     }
 }
 
-static void draw_time_over(Canvas& canvas, const Race& race) {
-    if (!race.out_of_time) {
+// the rows under the prize-giving's apes: red plates, the computers' names in white. With more than
+// four (ours) they close up to fit above the bottom. decomp: race_hud_results, race_hud_result_row_draw
+void draw_race_commend_rows(Canvas& canvas, const World& world) {
+    const Race& race = world.race;
+    if (race.game == Game::two || race.mode == RaceMode::time_attack) {
+        return;
+    }
+    canvas.anchor = 0;
+    const int count = count_racers(race);
+    const float step = count <= 4 ? 28 : 22;
+    const float top = count <= 4 ? 342 : 434 - step * static_cast<float>(count - 1);
+    for (int row = 0; row < count; ++row) {
+        const int index = race.by_place[row];
+        const Racer& racer = race.racers[index];
+        const float x = 167;
+        const float y = top + step * static_cast<float>(row);
+        Look plate = at(x, y);
+        plate.colour = rgb(255, 0, 0);
+        draw_bitmap(canvas, bmp_rac_rap_mark, plate);
+        draw_text(canvas, Font::race_lap_mark_num, print("%d", racer.place), at(x + 3, y + 3));
+        Look text = at(x + 27, y + 4);
+        if (!racer.cpu) {
+            text.colour = racer_colour(world, index);
+        }
+        draw_text(canvas, Font::race_18x16, racer_name(world, index), text);
+        text = at(x + 171, y + 4);
+        draw_text(canvas, Font::race_18x16,
+                  race.mode == RaceMode::grand_prix
+                      ? print(race.points[index] == 1 ? "%2d POINT" : "%2d POINTS", race.points[index])
+                  : racer.finished ? time_text(racer.total_steps)
+                                   : std::string("RETIRE"),
+                  text);
+    }
+}
+
+// out of the race alone: RETIRE in orange under the view, opening from a line over 20 steps.
+// decomp: race_ball_unplaced_init, race_hud_retire
+static void draw_retire(Hud& hud, const World& world, const Racer& racer) {
+    const Race& race = world.race;
+    if (racer.finished || race.mode == RaceMode::grand_prix) {
+        return;
+    }
+    int humans = 0;
+    for (int i = 0; i < count_racers(race); ++i) {
+        humans += race.racers[i].cpu ? 0 : 1;
+    }
+    if (humans >= 2) {
         return;
     }
     const int total = race_is_last_round(race) ? race_result_steps : race_round_result_steps;
-    const int since = race.phase == RacePhase::result ? 30 + total - race.phase_steps
-                                                      : 30 - race.phase_steps;
-    if (since < time_over_banner_steps) {
-        draw_time_over_banner(canvas, false, static_cast<float>(since));
-    }
+    const float since = static_cast<float>(total - race.phase_steps) + hud.alpha;
+    Look look = at(hud, 320, 390, Side::middle, Align::centre, 0.7f);
+    look.scale_y *= std::clamp(since / 20, 0.0f, 1.0f);
+    look.colour = rgb(255, 0xA0, 0x55);
+    draw_text(hud.canvas, Font::asc_72x64, "RETIRE", look);
 }
 
 void draw_race_hud(Canvas& canvas, const World& last, const World& world, int player, float alpha) {
@@ -454,6 +497,20 @@ void draw_race_hud(Canvas& canvas, const World& last, const World& world, int pl
     }
     // the results once, over the whole window
     if (race.phase == RacePhase::result) {
+        Hud hud = make_hud(canvas);
+        hud.alpha = alpha;
+        hud.pivots = race.game == Game::two;
+        if (race.game == Game::two) {
+            draw_retire2(hud, race, racer, player);
+        } else {
+            // the clock stays up; the rest went with the race
+            if (race.time_limit) {
+                draw_clock(hud, race);
+            }
+            draw_retire(hud, world, racer);
+            draw_finish(hud, race, racer); // the place stays up over the results
+        }
+        canvas_corners(canvas);
         if (canvas.rect[0] == 0 && canvas.rect[1] == 0) {
             const float rect[4] = {0, 0, 1, 1};
             std::copy(std::begin(rect), std::end(rect), canvas.rect);
@@ -464,14 +521,16 @@ void draw_race_hud(Canvas& canvas, const World& last, const World& world, int pl
             canvas.group_y = race.game == Game::two ? 480 : 240;
             const float zoom = canvas.zoom;
             canvas.zoom = std::min(zoom, 1.0f);
-            if (race.game == Game::two) {
-                draw_race_results2(canvas, world);
-            } else {
+            // game 2 has no rows when nobody finished (race2_mode_commend_init: unplaced < player_count)
+            const bool any_finished = std::any_of(race.racers.begin(), race.racers.end(),
+                                                  [](const Racer& r) { return !r.out && r.finished; });
+            if (race.game != Game::two && race.mode == RaceMode::grand_prix && !race_is_last_round(race)) {
                 draw_results(canvas, world);
+            } else if (race.game == Game::two && any_finished) {
+                draw_race_results2(canvas, world);
             }
             canvas.group_x = canvas.group_y = -1;
             canvas.zoom = zoom;
-            draw_time_over(canvas, race);
         }
         return;
     }
@@ -502,5 +561,4 @@ void draw_race_hud(Canvas& canvas, const World& last, const World& world, int pl
         draw_finish(hud, race, racer);
     }
     canvas_corners(canvas);
-    draw_time_over(canvas, race);
 }

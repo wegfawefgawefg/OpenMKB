@@ -34,6 +34,7 @@ void start_screen_fade(ScreenFade& fade, FadeKind kind, Colour colour, int steps
     fade.timer_max = steps;
     fade.part = 0;
     fade.music = music || (kind == FadeKind::in && fade.music);
+    fade.music_least = kind == FadeKind::in ? fade.music_least : 0;
 }
 
 static void step_once(ScreenFade& fade, int screen) {
@@ -94,7 +95,7 @@ float screen_fade_amount(const ScreenFade& fade) {
 }
 
 float screen_fade_music(const ScreenFade& fade) {
-    return fade.music ? 1 - screen_fade_amount(fade) : 1.0f;
+    return fade.music ? 1 - screen_fade_amount(fade) * (1 - fade.music_least) : 1.0f;
 }
 
 // decomp2: u_draw_screen_fade_mask

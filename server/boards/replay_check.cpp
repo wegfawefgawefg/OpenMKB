@@ -1,9 +1,14 @@
 // The scoreboards' check: plays a replay through the same world the game has, without a window, and
 // says in one line of JSON what it came to. server.py runs it for every run sent in.
 //
-//     openmkb_replay --sim                      this build's sim_hash
+// It plays any replay whose stage play is its own (the same stage_hash), whichever build recorded it.
+//
+//     openmkb_replay --hashes                   {"sim": ..., "stage": ..., "epoch": ...} of this build
+//     openmkb_replay --sim                      this build's sim_hash (what checkers before epochs had)
 //     openmkb_replay DISC1 DISC2 REPLAY         {"ok": true, "board": ..., "result": ..., ...}
 #include "sim_hash.hpp"
+#include "stage_hash.hpp"
+#include "world/physics_epoch.hpp"
 #include "stage/game_data.hpp"
 #include "world/replay.hpp"
 
@@ -24,8 +29,12 @@ int main(int argc, char** argv) {
         std::printf("%s\n", sim_hash);
         return 0;
     }
+    if (argc == 2 && std::string(argv[1]) == "--hashes") {
+        std::printf("{\"sim\": \"%s\", \"stage\": \"%s\", \"epoch\": %d}\n", sim_hash, stage_hash, physics_epoch);
+        return 0;
+    }
     if (argc != 4) {
-        std::fprintf(stderr, "openmkb_replay --sim | DISC1 DISC2 REPLAY\n");
+        std::fprintf(stderr, "openmkb_replay --hashes | --sim | DISC1 DISC2 REPLAY\n");
         return 2;
     }
     // read the replay
@@ -36,8 +45,8 @@ int main(int argc, char** argv) {
     if (!read_replay(bytes.data(), bytes.size(), replay, why)) {
         return refuse(why);
     }
-    if (replay.sim != sim_hash) {
-        return refuse("played on another build");
+    if (replay.stage != stage_hash && replay.sim != sim_hash) {
+        return refuse("played on another version of the physics");
     }
 
     // open the discs
@@ -61,9 +70,10 @@ int main(int argc, char** argv) {
         return refuse("it comes to " + std::to_string(watch.result) + ", not " + std::to_string(replay.result));
     }
     std::printf("{\"ok\": true, \"kind\": \"%s\", \"board\": \"%s\", \"result\": %d, \"lower_better\": %s, "
-                "\"floor\": %d, \"falls\": %d, \"monkey\": %d, \"steps\": %zu, \"sim\": \"%s\"}\n",
+                "\"floor\": %d, \"falls\": %d, \"monkey\": %d, \"steps\": %zu, \"sim\": \"%s\", \"stage\": \"%s\", "
+                "\"epoch\": %d}\n",
                 kind_names[static_cast<int>(replay.start.kind)], board_of(replay, watch).c_str(), watch.result,
                 lower_is_better(replay.start.kind) ? "true" : "false", watch.floor, watch.falls, replay.start.monkey,
-                replay.steps.size(), sim_hash);
+                replay.steps.size(), sim_hash, stage_hash, physics_epoch);
     return 0;
 }

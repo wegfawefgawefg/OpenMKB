@@ -208,8 +208,12 @@ void stages_page(State& state, Ui& ui) {
             open_page(state, Page::stage_list);
         }
     }
+    // every course's online board, after the stages
+    if (ui_row(ui, "Leaderboards")) {
+        open_page(state, Page::boards);
+    }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
     // the group's first stage; the Game row's, the first group's
@@ -238,7 +242,7 @@ void stage_list_page(State& state, Ui& ui) {
         }
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
     const int floor = std::clamp(ui.list.cursor, 0, group_floors(group) - 1);
@@ -388,7 +392,7 @@ void stage_board_page(State& state, Ui& ui) {
         ui_row(ui, "Nobody yet", false);
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
     if (previewed) {

@@ -13,10 +13,10 @@ struct Stage;
 struct World;
 
 inline constexpr int boat_courses = 3;
-inline constexpr int max_boat_laps = 9;
+inline constexpr int max_boat_laps = 50; // the menu's (decomp2: sel_ngc fn_3_12644)
 inline constexpr int boat_lap_times = 9;
-inline constexpr int boat_intro_steps = 126;  // the course's name, 2.1 s
-inline constexpr int boat_ready_steps = 180;  // 3, 2, 1
+inline constexpr int boat_intro_steps = 180;  // boat_ready: 3 s, the course's name 2.1 s of it
+inline constexpr int boat_ready_steps = 180;  // boat_go: 3, 2, 1
 inline constexpr int boat_go_steps = 60;      // GO
 inline constexpr int boat_finish_steps = 300; // after the race is decided
 inline constexpr int boat_result_steps = 480;
@@ -38,11 +38,10 @@ enum class BoatMode : std::uint8_t { one_course, grand_prix };
 struct BoatRules {
     BoatMode mode;
     std::uint8_t course;    // 0 to 2
-    std::uint8_t laps;      // the looped courses'; Water Dragon Route goes one way
+    std::array<std::uint8_t, 3> laps; // a course's own; Water Dragon Route goes one way
     std::uint8_t computers; // fill to 8 where nobody is; alone there always are some
     std::uint8_t items;
     std::uint8_t catch_up; // who is behind rows a little harder (race flag 8)
-    std::uint8_t pad[2];
 };
 
 // CueKind::boat's value: what happened (boat_sounds.cpp)
@@ -53,6 +52,7 @@ enum BoatCue : std::uint8_t {
     boat_cue_burst,      // a fired thing bursts
     boat_cue_whirl,      // a whirlpool starts: 0x278 loops for its 4 s
     boat_cue_whale,      // 0x283 + the player, under the whale's spin
+    boat_cue_time_bonus, // 0x267: racing alone, a lap or a mark passed
 };
 
 enum class BoatPhase : std::uint8_t { intro, ready, race, finish, result };
@@ -144,15 +144,18 @@ struct BoatRace {
     float length;        // of the course
     float dist_per_unit; // 100 / length
     std::int32_t steps;  // since GO
+    std::int32_t time_left; // racing alone: the clock, in steps (decomp2: boatTimeLeft)
     std::int16_t phase_steps;
     std::int16_t box_steps; // until the next item box
+    std::uint16_t bonus_steps; // TIME BONUS up, from 120
     std::uint8_t course;
     std::uint8_t started; // the course being raced + 1, 0 for none
     BoatPhase phase;
     std::uint8_t laps;
     std::uint8_t round; // of a grand prix, from 0
     std::uint8_t boats;
-    std::uint8_t pad[2];
+    std::uint8_t clocked; // the alone player's boat + 1 while the clock runs, else 0 (decomp2: boatFlags 1)
+    std::uint8_t pad[3];
     std::array<std::uint8_t, max_players> points;
     std::array<std::uint8_t, max_players> by_place;
     std::array<Boater, max_players> boaters;
@@ -172,6 +175,7 @@ bool boat_rules_sound(const BoatRules& rules);
 bool boat_is_sound(const BoatRace& boat);
 int boat_course_stage(int course);
 int boat_laps(const World& world, int course);
+int boat_time_start(int course); // racing alone: the clock's seconds at GO
 bool boat_is_last_round(const BoatRace& boat);
 int boat_random(World& world); // 0 to 32767
 const char* boat_course_name(int course);

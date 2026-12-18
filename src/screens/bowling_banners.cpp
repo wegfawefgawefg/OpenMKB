@@ -119,6 +119,22 @@ static void draw_roll_result(Canvas& canvas, const World& world, const Bowler& b
     }
 }
 
+// game 2's REPLAY picture and its arrows, one more every 32 steps of the replay's clock, right edges at
+// 515 + 32 n and centred on 446 (NLSPR_DISP_RC). decomp2: bowl_draw_hud's bowlSprReplay0-3
+static void draw_replay2(Canvas& canvas, int timer) {
+    static constexpr int replay_word = 2, replay_arrow = 20; // in game 2's bmp_bwl.tpl
+    const int lit = (std::max(timer, 0) >> 5) & 3;
+    canvas.zoom_about = Zoom::corners;
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0 && lit >= 4 - i) {
+            continue;
+        }
+        const int picture = i == 0 ? replay_word : replay_arrow;
+        draw_bitmap(canvas, static_cast<Bitmap>(bank_bwl2 << 8 | picture),
+                    {.x = 515.0f + 32.0f * static_cast<float>(i), .y = 446, .align = Align::right_centre});
+    }
+}
+
 void draw_bowling_banner(Canvas& canvas, const World& world, int watched, const Bowler& bowler, float alpha) {
     if (bowler.state == BowlerState::intro) {
         draw_start(canvas, world, watched, bowler, alpha);
@@ -126,20 +142,23 @@ void draw_bowling_banner(Canvas& canvas, const World& world, int watched, const 
     if (bowler.state == BowlerState::result) {
         draw_roll_result(canvas, world, bowler, alpha);
     }
-    if (bowler.state == BowlerState::replay) {
+    if (bowler.state == BowlerState::replay && canvas.bowl2) {
+        draw_replay2(canvas, bowler.timer);
+    } else if (bowler.state == BowlerState::replay) {
         canvas.zoom_about = Zoom::corners;
         draw_text(canvas, Font::asc_20x20, "REPLAY", {.x = 472, .y = 432});
     }
 }
 
-// the red bar and the game's name over the top. decomp: bowlSprBar, bowlSprTitle, bowlSprLabel
+// the blue bar and the game's name over the top. decomp: bowlSprBar, bowlSprTitle, bowlSprLabel
 static void draw_title_bar(Canvas& canvas, bool challenge) {
     // the bar goes the whole width of a wide window
     const SpriteFrame frame = sprite_frame(static_cast<int>(static_cast<float>(canvas.renderer.width) * canvas.rect[2]),
                                            static_cast<int>(static_cast<float>(canvas.renderer.height) * canvas.rect[3]));
     const Picture bar = find_picture(canvas, bmp_bwl_result_line);
     if (bar.width > 0) {
-        bowling_put(canvas, bmp_bwl_result_line, -frame.spread, 24, 0, 0, 1, 1, {1, 0, 0, 0.5f},
+        // bowlSprBar's 0xFF0000FF is A, R, G, B: blue, as Dolphin shows it
+        bowling_put(canvas, bmp_bwl_result_line, -frame.spread, 24, 0, 0, 1, 1, {0, 0, 1, 0.5f},
                     (640 + 2 * frame.spread) / static_cast<float>(bar.width), 6);
     }
     bowling_put(canvas, bmp_bwl_result_mb, 47, 37, 0, 0, 1, 1);

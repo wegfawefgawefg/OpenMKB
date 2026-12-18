@@ -6,7 +6,6 @@
 
 static constexpr int day_song = music2_adp_first + 2; // bbl_main; the night's (bbl_n1_a) has no stadium here
 static constexpr int title_song = music2_adp_first + 5; // bbl_op, round and round
-static constexpr int results_song = 49;
 
 // decomp2: bb_sound.c's voices[row][monkey]
 static int voice(int row, int monkey) {
@@ -56,12 +55,21 @@ static void play_cue(Audio& audio, BaseballSounds& sounds, const World& world, c
     case BaseballCue::formation:
         play(103);
         break;
-    case BaseballCue::wheel_stop: {
-        static constexpr int lots[8] = {74, 76, 77, 78, 79, 80, 81, 82}; // decomp2: bbLotSounds
+    case BaseballCue::wheel_press: // decomp2: bb_lot_input_stop
         play(106);
-        later(60, lots[more & 7]);
+        break;
+    case BaseballCue::wheel_stop: { // the draw's name. decomp2: bb_lot_spin
+        static constexpr int lots[8] = {74, 76, 77, 78, 79, 80, 81, 82}; // decomp2: bbLotSounds
+        play(lots[more & 7]);
         break;
     }
+    case BaseballCue::wheel_cheer: // from the wheel coming down till it has gone. decomp2: bb_lot_appear, bb_lot_leave
+        if (more == 1) {
+            cheer(126);
+        } else {
+            sound_stop(audio, sounds.cheer);
+        }
+        break;
     case BaseballCue::runs:
         cheer(124);
         for (int i = 0; i < more && i < 4; ++i) {
@@ -128,11 +136,13 @@ void play_baseball_sounds(Audio& audio, BaseballSounds& sounds, const World& wor
     int song = day_song;
     if (baseball.phase == BaseballPhase::title) {
         song = baseball.title_out ? no_track : title_song; // decomp2: bb_title_init plays it, A stops it
-    } else if (baseball.phase == BaseballPhase::wheel) {
-        song = no_track; // decomp2: bb_game.c stops it for the wheel
-    } else if (baseball.phase == BaseballPhase::results) {
-        song = results_song;
+    } else if (baseball.phase == BaseballPhase::wheel || baseball.phase == BaseballPhase::results) {
+        // decomp2: bb_game.c stops it for the wheel; bb_match_dest stops the dipped song as A takes the game
+        // set to the prize-giving (ours stops it under its results board, where it is already silent)
+        song = no_track;
     }
+    // the game set and its board keep the song dipped; hyosho is the prize-giving's (mini_commend_init).
+    // decomp2: bb_match_ending_init bb_stream_fade(0, 15, 1), raised again only as bb_result starts
     audio_music(audio, Game::two, song, song == no_track ? 0.5f : 0.25f);
     // the song dips out over 15 steps from the hit till the call is off the screen, through the runs
     // coming in and the game set. decomp2: bb_game.c bb_stream_fade(0, 15, 1) in bb_match_hit_init,
@@ -142,7 +152,7 @@ void play_baseball_sounds(Audio& audio, BaseballSounds& sounds, const World& wor
                           call == BaseballCall::single || call == BaseballCall::double_ ||
                           call == BaseballCall::triple || call == BaseballCall::home_run;
     const bool dipped = baseball.phase == BaseballPhase::hit || baseball.phase == BaseballPhase::chase ||
-                        baseball.phase == BaseballPhase::game_set ||
+                        baseball.phase == BaseballPhase::game_set || baseball.phase == BaseballPhase::results ||
                         (baseball.phase == BaseballPhase::call && (hit_call || baseball.runs_in > 0));
     audio_music_duck(audio, dipped ? 0.0f : 1.0f, 0.25f);
     // decomp2: bb_intro.c: the crowd while the wheel is down (bb_lot_appear), stopped as it goes up

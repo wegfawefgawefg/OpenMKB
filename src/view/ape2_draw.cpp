@@ -13,7 +13,7 @@
 #include <cstring>
 
 // the model whose name holds `name`, the longest match first. decomp2: fn_1_10F79C
-static int model_named(const ApeCharacter& files, const char* name) {
+int ape_model_named(const ApeCharacter& files, const char* name) {
     int best = 0;
     int found = -1;
     const std::size_t length = std::strlen(name);
@@ -163,22 +163,22 @@ static bool read_models(ApeCharacter& out, const Disc& disc, ModelSet& set, bool
     }
     const std::span<const ApePart> parts = ape_parts(out.chara, out.detail);
     for (const ApePart& part : parts) {
-        const int model = model_named(out, part.name);
+        const int model = ape_model_named(out, part.name);
         out.part_models.push_back(model);
         out.rest.push_back(model >= 0 ? set.models[model].rest_inverse : std::vector<Mtx>{});
     }
     static const char* const faces[] = {"FACE", "FACE_SMILE", "FACE_SOB", "FACE_DISSUT", "FACE_PISTOFF",
                                         "FACE", "FACE_SMILE", "FACE_SOB", "FACE_PISTOFF"};
     for (std::size_t i = 0; i < out.face_models.size(); ++i) {
-        out.face_models[i] = model_named(out, faces[i]);
+        out.face_models[i] = ape_model_named(out, faces[i]);
     }
     static const char* const eyes[] = {"EYE", "EYE00", "EYE01", "EYE02", "EYE03", "EYE04", "EYE05", "EYE06",
                                        "EYE06", "EYE05", "EYE04", "EYE03", "EYE02", "EYE01", "EYE00"};
     for (std::size_t i = 0; i < out.eye_models.size(); ++i) {
-        out.eye_models[i] = model_named(out, eyes[i]);
+        out.eye_models[i] = ape_model_named(out, eyes[i]);
     }
-    out.hand_models = {model_named(out, "HANDL_GHA"), model_named(out, "HANDL_PHA"),
-                       model_named(out, "HANDR_GHA"), model_named(out, "HANDR_PHA")};
+    out.hand_models = {ape_model_named(out, "HANDL_GHA"), ape_model_named(out, "HANDL_PHA"),
+                       ape_model_named(out, "HANDR_GHA"), ape_model_named(out, "HANDR_PHA")};
     // the shirt colours: the body's layers numbered 5 take a picture of %s_rep.tpl
     std::vector<Texture> shirts;
     const int body = parts.empty() ? -1 : out.part_models[3 < parts.size() && parts[3].type == 0 ? 3 : 0];

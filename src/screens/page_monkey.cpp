@@ -95,10 +95,15 @@ static void draw_backdrop_behind(Canvas& canvas, Scene& scene, float seconds) {
     quad.blend = SpriteBlend::alpha;
 }
 
+// the music page's: how far up one bobs to the music, of its size; each a little after the one before
+static float bob(float loud, int i, float seconds) {
+    return 0.12f * std::min(loud * 1.6f, 1.0f) * std::abs(std::sin(seconds * 7.0f - static_cast<float>(i) * 0.8f));
+}
+
 // decomp: sel_ngc_ape_thread. The four monkeys standing in a row below the sheet: a picked one ready, the others
 // waiting, one just picked cheering. They walk in from far off when the page opens, growing toward their places
 // (the original's, moved down under our sheet)
-static void draw_monkey_row(State& state, Canvas& canvas, float sheet_bottom, float seconds) {
+static void draw_monkey_row(State& state, Canvas& canvas, float sheet_bottom, float seconds, bool dance, float loud) {
     Pages& pages = state.pages;
     const MotionSet& set = state.view.monkeys.motions;
     for (pages.row_steps += std::min(seconds, 0.1f) * 60; pages.row_steps >= 1; pages.row_steps -= 1) {
@@ -109,7 +114,7 @@ static void draw_monkey_row(State& state, Canvas& canvas, float sheet_bottom, fl
             for (int seat = 0; seat < state.session.seats; ++seat) {
                 picked = picked || (state.settings.monkeys[seat] & 3) == i;
             }
-            const int motion = pages.row_cheer[i] > 0 ? motion_cheer : picked ? motion_ready : motion_waiting;
+            const int motion = dance || pages.row_cheer[i] > 0 ? motion_cheer : picked ? motion_ready : motion_waiting;
             step_show_monkey(set, pages.row[i], i, MotionGroup::select, motion, 0);
         }
     }
@@ -126,7 +131,7 @@ static void draw_monkey_row(State& state, Canvas& canvas, float sheet_bottom, fl
         show.in_ball = false;
         show.shirt = 0; // ape->colorId 0: their own shirts
         show.x = 320 + stand_x[i] * pixels_per_unit * shrink;
-        show.y = 240 + (rest_y - 240) * shrink;
+        show.y = 240 + (rest_y - 240) * shrink - bob(loud, i, pages.seconds) * radius;
         show.radius = radius * shrink;
         draw_show_monkey(state.view.monkeys, canvas, pages.row[i], show, part, scene);
     }
@@ -163,7 +168,8 @@ static void step_jingles(Pages& pages, Audio& audio) {
     }
 }
 
-static void draw_ape_row2(State& state, Canvas& canvas, Audio& audio, float sheet_bottom, float seconds) {
+static void draw_ape_row2(State& state, Canvas& canvas, Audio& audio, float sheet_bottom, float seconds, bool dance,
+                          float loud) {
     Pages& pages = state.pages;
     for (int i = 0; i < 4; ++i) {
         load_show_ape2(pages.apes2[static_cast<std::size_t>(i)], canvas, i, state.options.frames > 0, select_scene2, 0);
@@ -177,7 +183,8 @@ static void draw_ape_row2(State& state, Canvas& canvas, Audio& audio, float shee
                 picked = picked || (state.settings.monkeys[seat] & 3) == i;
             }
             const int t = pages.jingles[static_cast<std::size_t>(i)] % jingle_every;
-            const int motion = t != 0 && t <= jingle_at ? motion_jingle2 : picked ? motion_picked2 : motion_stand2;
+            const int motion =
+                dance || (t != 0 && t <= jingle_at) ? motion_jingle2 : picked ? motion_picked2 : motion_stand2;
             ShowApe2& show = pages.apes2[static_cast<std::size_t>(i)];
             show.ape.last_facing = show.ape.facing;
             step_show_ape2(show, select_scene2, 0, motion);
@@ -202,7 +209,8 @@ static void draw_ape_row2(State& state, Canvas& canvas, Audio& audio, float shee
         if (!show.ape.used) {
             continue;
         }
-        Mtx place = show_place2(canvas, 320 + stand_x2[i] * pixels_per_unit2, row_bottom - feet_up2 - ape_feet2 * size, size);
+        Mtx place = show_place2(canvas, 320 + stand_x2[i] * pixels_per_unit2,
+                                row_bottom - feet_up2 - ape_feet2 * size - bob(loud, i, pages.seconds) * size * 0.3f, size);
         rotate_y(place, 0x8000 - turn_in2[i]);
         rotate_z(place, static_cast<int>(std::atan2(tilt2[i], grow) * 65536 / 6.2831853f));
         draw_ape(show.ape, show.files, place, pages.row_steps, scene);
@@ -221,9 +229,9 @@ void monkey_page(State& state, Ui& ui, float seconds) {
     ui_begin(ui, nullptr, static_cast<int>(sheet_rows), sheet_width);
     const float sheet_height = sheet_rows * 32 + 48;
     if (!ui.canvas.look2) {
-        draw_monkey_row(state, ui.canvas, ui.top + sheet_height, seconds);
+        draw_monkey_row(state, ui.canvas, ui.top + sheet_height, seconds, false, 0);
     } else {
-        draw_ape_row2(state, ui.canvas, ui.audio, ui.top + sheet_height, seconds);
+        draw_ape_row2(state, ui.canvas, ui.audio, ui.top + sheet_height, seconds, false, 0);
     }
     draw_wood(ui.canvas, ui.x, ui.top, sheet_width, sheet_height, wood);
     draw_title(ui.canvas, "Monkey", sheet_width);
@@ -285,5 +293,14 @@ void monkey_page(State& state, Ui& ui, float seconds) {
     if (ui_back(ui)) {
         settings_save(settings);
         close_page(state);
+    }
+}
+
+void draw_menu_monkeys(State& state, Canvas& canvas, float sheet_bottom, float seconds, bool dance, float loud) {
+    // by the backdrop, not the page's look: game 2's four aren't seen over game 1's garden
+    if (state.backdrop.two < 0.5f) {
+        draw_monkey_row(state, canvas, sheet_bottom, seconds, dance, loud);
+    } else {
+        draw_ape_row2(state, canvas, state.audio, sheet_bottom, seconds, dance, loud);
     }
 }

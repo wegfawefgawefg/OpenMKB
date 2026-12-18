@@ -132,6 +132,8 @@ struct Shooter {
 };
 
 // Cue::value of a CueKind::billiards: low byte the BilliardsCue, above it what it says
+inline constexpr int pocket_called = 0x40; // a pocket cue's: a clean pot the announcer calls (no trick)
+inline constexpr int shot_powered = 4;     // a shot cue's: a power shot
 enum class BilliardsCue : std::uint8_t {
     start,
     turn,      // whose: high byte the shooter
@@ -139,10 +141,10 @@ enum class BilliardsCue : std::uint8_t {
     back,      // out of it
     power_shot,
     top_view,
-    shot,      // high byte: 0 soft, 1 middle, 2 hard; the monkey's grunt with it
+    shot,      // high byte: 0 soft, 1 middle, 2 hard, with shot_powered; the monkey's grunt with it
     ball_hit,  // high byte: how hard, 0 to 99
     cushion,   // the same
-    pocket,    // high byte: which ball
+    pocket,    // high byte: which ball, with pocket_called
     nine,      // the 9 went down legally
     trick,     // high byte: 1 combination, 2 cannon, 4 kiss
     foul,      // high byte: 1 the cue ball went down

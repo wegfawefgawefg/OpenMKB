@@ -20,6 +20,7 @@
 #include "view/soccer_replay.hpp"
 #include "view/soccer_view.hpp"
 #include "view/fight_view.hpp"
+#include "view/free_camera.hpp"
 #include "view/goal_replay.hpp"
 #include "view/menu_stage.hpp"
 #include "view/minimap.hpp"
@@ -91,6 +92,7 @@ struct View {
     EndingView ending;   // game 1's ending
     NameEntryView names; // game 1's name entry
     NameEntry2View names2; // game 2's
+    TextureId wormhole_shine = no_texture; // common.gma model 94's picture, in the wormholes' ripples
     StageView stage;
     RaceView race;
     Stage2View stage2; // game 2's
@@ -116,6 +118,7 @@ struct View {
     BallparkView ballpark; // baseball's and tennis's
     Stage open_air;        // theirs: no stage file
     Overview overview;     // the pause menu's View stage
+    FreeCamera free;       // this machine's own eye, flown anywhere
     Minimap minimap;       // game 2's, this machine's
     Minimap minimap1;      // game 1's
     StageLoad load;

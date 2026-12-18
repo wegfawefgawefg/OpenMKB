@@ -159,9 +159,11 @@ bool start_story(World& world) {
     world.invasion.new_course = 1; // no bot invader on the first stage
     world.scores = {};
     world.play_points = {};
-    // decomp2: dmd_scen_newgame_main: a new game opens with scene 0. Going on, the balls start each
-    // stage with the story's score and bananas (ball.c: get_storymode_score, get_storymode_banana_count)
-    const bool new_story = all_done || none_done;
+    // decomp2: dmd_scen_newgame_main: a new game opens with scene 0; dmd_scen_loadgame_restore: a saved
+    // one goes straight to its board. A story with nothing cleared but time played (its opening seen) is
+    // a saved one. Going on, the balls start each stage with the story's score and bananas (ball.c:
+    // get_storymode_score, get_storymode_banana_count)
+    const bool new_story = all_done || (none_done && world.story_tally.steps == 0);
     if (new_story) {
         world.story_tally = {};
     }
@@ -180,6 +182,16 @@ void start_story_stage(World& world, int stage) {
     world.stage = story_floors[world.run.floor - 1].stage;
     world.started_stage = 0;
     world.screen = Screen::stage;
+}
+
+// decomp2: fn_2_F1E0
+bool story_stage_ends_world(const World& world) {
+    const int index = world.run.floor - 1;
+    if (world.run.course != Course::story || index < 0 || index >= story_worlds * story_stages) {
+        return false;
+    }
+    const int done = world.story_done[static_cast<std::size_t>(index / story_stages)];
+    return done != story_world_done && (done | 1 << index % story_stages) == story_world_done;
 }
 
 // decomp2: fn_1_A4F58, fn_1_A5080
@@ -210,15 +222,30 @@ void finish_story_stage(World& world) {
     go_to_menu(world);
 }
 
-void start_story_scene(World& world, int scene) {
+static void show_scene(World& world, int scene) {
+    world.story_watch = 0;
     world.balls = {};
     world.started_stage = 0;
     world.end = StageEnd::none;
     world.screen = Screen::cutscene;
     world.cutscene = static_cast<std::uint8_t>(scene);
+}
+
+void start_story_scene(World& world, int scene) {
+    show_scene(world, scene);
     if (world.cutscenes_off) {
         end_story_scene(world, scene); // ours: the leader's Cutscenes Off, as Start's skip
     }
+}
+
+int board_scene(const World& world) {
+    const int at = world.story_world % story_worlds;
+    return world.story_done[static_cast<std::size_t>(at)] == story_world_done ? at + 1 : at;
+}
+
+void watch_story_scene(World& world) {
+    show_scene(world, board_scene(world)); // asked for: the leader's Cutscenes Off doesn't skip it
+    world.story_watch = 1;
 }
 
 int ending_cutscene(Course course, int monkey) {
@@ -260,6 +287,12 @@ void after_ending2(World& world) {
 void end_story_scene(World& world, int scene) {
     if (world.screen != Screen::cutscene || scene != world.cutscene) {
         return; // an old one's, come late
+    }
+    if (world.story_watch != 0) {
+        world.story_watch = 0; // watched from the board: back to it, the cursor where it was
+        open_menu(world, MenuPage::story_stages, world.menu.cursor);
+        go_to_menu(world);
+        return;
     }
     if (is_ending_cutscene(scene)) {
         after_ending2(world);

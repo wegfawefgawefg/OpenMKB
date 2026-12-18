@@ -2,7 +2,9 @@
 
 #include "math/trig.hpp"
 #include "world/course.hpp"
+#include "world/course2.hpp"
 #include "world/rush.hpp"
+#include "world/step.hpp"
 
 #include <algorithm>
 
@@ -36,6 +38,24 @@ static int stage_song(int background) {
     return background == 26 ? 38 : 20; // Master
 }
 
+// a floor's song. A bonus floor's is kept (resumeSongId), and the next floor with the same song, the course's
+// next bonus floor, plays song + 1 and lets it go: 36, 37, 36. After the Extra intro the song has faded out
+// and stopped (u_play_music(60, 2) ends in u_play_music(-1, 1)), so Extra's first floor starts its own.
+// decomp: submode_game_ready_init_func, submode_game_first_init_func
+static int floor_song(const World& world, int background) {
+    const int song = stage_song(background);
+    const CourseRun& run = world.run;
+    if (world.started_game != Game::one || !is_bonus_stage(world) || run.course == Course::none || run.practice) {
+        return song;
+    }
+    int before = 0;
+    const std::span<const CourseFloor> floors = course_floors(run.course);
+    for (int i = 0; i + 1 < run.floor && i < static_cast<int>(floors.size()); ++i) {
+        before += floors[static_cast<std::size_t>(i)].stage >= 91 && floors[static_cast<std::size_t>(i)].stage <= 95;
+    }
+    return before % 2 == 1 ? song + 1 : song;
+}
+
 // decomp: info_play_goal_sound
 static SoundId goal_voice(const World& world, int player) {
     const PlayerScore& score = world.scores[player];
@@ -65,21 +85,52 @@ static void play_clock(Audio& audio, const World& world) {
 }
 
 // what comes between the floors
-static void play_end(Audio& audio, const World& world) {
+static void play_end(Audio& audio, const World& world, bool attract) {
+    // decomp: submode_game_goal_main_func's u_play_sound_0(8); the attract loop's goals aren't that submode
     for (const Ball& ball : world.balls) {
-        if (ball.used && ball.state == BallState::goal && ball.state_steps == 30 &&
+        if (!attract && ball.used && ball.state == BallState::goal && ball.state_steps == 30 &&
             world.end == StageEnd::none) {
             audio_play(audio, sound_goal);
             break;
         }
     }
+    // the results' A (decomp: submode_game_result_menu_func; game 2's 0xD1 is another sound)
+    if (world.end == StageEnd::results && world.end_skip != 0 && world.end_steps == world.end_skip + 1 &&
+        world.started_game == Game::one) {
+        audio_play(audio, sound1(0xD1));
+    }
+    // the banners' own calls: BONUS FINISH and PERFECT 29 steps in, FALL OUT 90.
+    // decomp: bonus_finish_sprite_main, fall_out_sprite_main; decomp2: sprite_bonus_finish_or_perfect_tick,
+    // sprite_fallout_tick
+    constexpr int bonus_banner_call = 29, fall_out_call = 90; // the banner ticks first in its own step (end_steps 0)
+    const bool bonus = is_bonus_stage(world);
+    switch (world.end) {
+    case StageEnd::fall_out:
+        if (bonus && world.end_steps == bonus_banner_call) {
+            audio_play(audio, sound_bonus_finish);
+        }
+        // ours: the quicker falls (Fast, Instant) call it at once; the original's waits for its banner
+        if (!bonus && world.end_steps == (fall_out_length(world) >= fall_replay_steps - 30 ? fall_out_call : 1)) {
+            audio_play(audio, sound_fall_out);
+        }
+        break;
+    case StageEnd::time_over:
+        if (bonus && world.end_steps == bonus_banner_call) {
+            audio_play(audio, sound_bonus_finish);
+        }
+        break;
+    case StageEnd::perfect:
+        if (world.end_steps == bonus_banner_call) {
+            audio_play(audio, sound_perfect);
+        }
+        break;
+    default:
+        break;
+    }
     if (world.end == StageEnd::none || world.end_steps != 1) {
         return;
     }
     switch (world.end) {
-    case StageEnd::perfect:
-        audio_play(audio, sound_perfect);
-        break;
     case StageEnd::results:
         if (!rough_course(world)) {
             audio_play(audio, sound_congratulations);
@@ -87,6 +138,23 @@ static void play_end(Audio& audio, const World& world) {
         break;
     default:
         break;
+    }
+}
+
+// one monkey's cry for each ball (BALL_FOREACH u_play_sound_0(28)); a herd is one ball
+static void play_time_over_voices(Audio& audio, const World& world) {
+    for (int player = 0; player < static_cast<int>(world.players.size()); ++player) {
+        bool has_ball = false;
+        for (const Ball& ball : world.balls) {
+            has_ball = has_ball || (ball.used && ball.player == player);
+        }
+        if (!has_ball) {
+            continue;
+        }
+        SoundArgs args;
+        args.player = player;
+        args.monkey = world.players[player].monkey;
+        audio_play(audio, sound_monkey_time_over, args);
     }
 }
 
@@ -129,16 +197,22 @@ static void play_cue(Audio& audio, const World& world, const Cue& cue) {
         break;
     case CueKind::fall_out:
         audio_play(audio, sound_falling, args);
-        // multi ball: FALL OUT once, with the herd's last
-        if (all_fell(world, cue.player)) {
+        // multi ball: FALL OUT once, with the herd's last; a fall that ends the try calls it with its banner
+        // (play_end)
+        if (all_fell(world, cue.player) && world.end != StageEnd::fall_out) {
             audio_play(audio, is_bonus_stage(world) ? sound_bonus_finish : sound_fall_out);
         }
         audio_play(audio, sound_monkey_falling, args);
         break;
+    // decomp: submode_game_timeover_init (decomp2: smd_game_timeover_init has no 0x128)
     case CueKind::time_over:
-        audio_play(audio, sound_bomb);
-        audio_play(audio, is_bonus_stage(world) ? sound_bonus_finish : sound_time_over);
-        audio_play(audio, sound_monkey_time_over, args);
+        if (!is_bonus_stage(world)) {
+            audio_play(audio, sound_time_over);
+        }
+        if (world.started_game == Game::one) {
+            audio_play(audio, sound_bomb);
+        }
+        play_time_over_voices(audio, world);
         break;
     case CueKind::banana:
         audio_play(audio, cue.value ? sound_banana_bunch : sound_banana, args);
@@ -265,13 +339,14 @@ static void play_hurry_music(Audio& audio, const World& world, int song) {
     }
 }
 
-void play_stage_sounds(Audio& audio, const World& world, int background, int own_song) {
+void play_stage_sounds(Audio& audio, const World& world, int background, int own_song, bool attract) {
     const bool two = world.started_game == Game::two;
     constexpr int continue_song = 40, continue_song2 = 12;
     constexpr int results_song = 62; // u_play_music(62, 0) in both: game 1's result, game 2's sel_race
     const int song = own_song >= 0 ? own_song : rough_now(world) ? (two ? continue_song2 : continue_song)
                      : two && world.end == StageEnd::staff_roll2 ? roll2_song // decomp2: staff_roll_init
                      : two && world.end == StageEnd::name_entry2 && world.names2.points == 2 ? name2_points_song // decomp2: smd_game_over_point_init
+                     : two && world.end == StageEnd::name_entry2 && world.names2.points == 1 ? name2_over_song // decomp2: smd_game_over_init
                      : two && world.end == StageEnd::name_entry2 ? name2_song // decomp2: fn_1_11BC50
                      : world.end == StageEnd::results ? results_song // decomp: submode_game_result_init_func, decomp2: smd_game_result_init
                      : two            ? stage2_song(background)
@@ -279,29 +354,68 @@ void play_stage_sounds(Audio& audio, const World& world, int background, int own
                      : world.end == StageEnd::ending      ? ending_song // decomp: submode_game_ending_init_func
                      : world.end == StageEnd::name_entry  ? (world.names.state >= NameState::over ? 0x2A : name_entry_song)
                      : world.end == StageEnd::staff_roll  ? roll_song // decomp: credits_init
-                                                          : stage_song(background);
+                                                          : floor_song(world, background);
+    const bool story_back = own_song < 0 && world.run.course == Course::story && world.end == StageEnd::goal_replay &&
+                            world.replay_steps - world.end_steps <= story_return_steps && !story_stage_ends_world(world);
     if (background < 0) {
         // the stage isn't in yet: its world isn't known, and the song before goes on
+    } else if (story_back) {
+        // back to the board: its song (track 0) under the white fade, the floor's going out over 60.
+        // decomp2: smd_game_goal_replay_tick's play_track_and_fade_out_other_tracks(0, 60, 100)
+        audio_music_cross(audio, Game::two, 0, 1.0f);
     } else if (two && own_song < 0 && song == stage2_song(background)) {
         play_hurry_music(audio, world, song);
+    } else if (two && world.end == StageEnd::name_entry2 && world.names2.points == 1) {
+        // name entry's 48 cut (fn_1_11C5E4's g_fade_track_volume(0x30, 1)), 13 in at once (its rise is 15).
+        // decomp2: smd_game_over_init's play_track_and_fade_out_other_tracks(13, 30, 100)
+        audio_music(audio, Game::two, song, 0);
+    } else if (!two && world.end == StageEnd::name_entry && audio.music.game == Game::one &&
+               audio.music.track == roll_song) {
+        // the roll's song stopped as it left, so name entry's (or GAME OVER's) comes at once.
+        // decomp: credits_finish's u_play_music(0x46, 1)
+        audio_music(audio, Game::one, song, 0);
     } else {
         audio_music(audio, world.started_game, song, 0.5f * roll2_music_level(world));
     }
+    // the Extra intro's song: game 1's song + 1 at -20 of 255 (u_play_music(0xFFEC0000 | song, 6)), game 2's
+    // world song at 80 (g_handle_world_bgm(80)), each new after the last replay stopped the song; Extra's first
+    // floor brings game 2's back to 100 over 120 (its g_handle_world_bgm(100) on a track already playing).
+    // decomp: submode_game_extra_init_func; decomp2: smd_game_extra_init, smd_game_ready_init
+    if (own_song < 0 && background >= 0 && world.end == StageEnd::extra_intro) {
+        audio_music_duck(audio, two ? 0.8f : 235.0f / 255, 0);
+    } else if (two && world.end == StageEnd::name_entry2 && party_ranking_leaving(world.names2)) {
+        // a party ranking's way out: the games' g_fade_track_volume(60, 2)
+        audio_music_duck(audio, 0, 1.0f);
+    } else if (own_song < 0 && background >= 0 && two && !attract) { // the attract sets its own (title.cpp)
+        audio_music_duck(audio, 1, 2.0f);
+    }
     for (int i = 0; i < world.cue_count; ++i) {
         play_cue(audio, world, world.cues[i]);
-        // the ending's: the original's numbers (world/ending.cpp)
-        // the ending's, the staff roll's and name entry's: the original's numbers, louder by bits 11 up
+        // the ending's, the staff roll's and name entry's: the original's numbers, a signed volume in bits 11 up
         if (world.cues[i].kind == CueKind::sound &&
             (world.end == StageEnd::staff_roll2 || world.end == StageEnd::name_entry2)) {
             SoundArgs args;
+            const int volume = world.cues[i].value >> 11 & 0xF;
+            args.volume = volume > 7 ? volume - 16 : volume;
             args.player = world.cues[i].player;
             args.monkey = world.players[world.cues[i].player % max_players].monkey;
-            audio_play(audio, sound2(world.cues[i].value & 0x7FF), args);
+            const int number = world.cues[i].value & 0x7FF;
+            audio_play(audio, world.cues[i].value & cue_sound_row ? sound_row2(number) : sound2(number), args);
+        }
+        if (world.cues[i].kind == CueKind::sound && world.end == StageEnd::ending) {
+            const int value = world.cues[i].value;
+            SoundArgs louder;
+            louder.volume = value >> 11 & 0xF;
+            louder.player = world.cues[i].player;
+            const int number = value & 0x7FF;
+            audio_play(audio, value & cue_sound_row ? sound_row1(number) : sound1(number), louder);
         }
         if (world.cues[i].kind == CueKind::sound &&
-            (world.end == StageEnd::ending || world.end == StageEnd::name_entry || world.end == StageEnd::staff_roll)) {
+            (world.end == StageEnd::name_entry || world.end == StageEnd::staff_roll)) {
             SoundArgs louder;
-            louder.volume = world.cues[i].value >> 11;
+            // name entry's are 0 to 31 louder; the roll's signed, -16 to 15 (staff_roll.cpp roll_sound)
+            const int volume = world.cues[i].value >> 11 & 0x1F;
+            louder.volume = world.end == StageEnd::staff_roll && volume > 15 ? volume - 32 : volume;
             louder.player = world.cues[i].player;
             audio_play(audio, sound1(world.cues[i].value & 0x7FF), louder);
         }
@@ -310,7 +424,7 @@ void play_stage_sounds(Audio& audio, const World& world, int background, int own
         audio_play(audio, sound_ready);
     }
     play_clock(audio, world);
-    play_end(audio, world);
+    play_end(audio, world, attract);
     play_ball_sounds(audio, world);
 }
 
@@ -332,7 +446,7 @@ void play_ball_sounds(Audio& audio, const World& world) {
             const RollPlayer& roll = world.roll.players[ball.player % max_players];
             const bool rolls = roll.sound_on && !roll.goal && roll.roll >= 0;
             const int speed = static_cast<int>(std::min(std::abs(roll.speed) / 0.00275f, 127.0f));
-            audio_roll(audio, ball.player, rolls ? speed : 0, rolls ? 0x41 : 0, 0);
+            audio_roll(audio, ball.player, rolls ? speed : 0, rolls ? 0x41 : 0, 0, Game::one);
             continue;
         }
         const float over = ball.on_ground && ball.state == BallState::play
@@ -340,11 +454,38 @@ void play_ball_sounds(Audio& audio, const World& world) {
                                : 0;
         const int speed = static_cast<int>(std::clamp(over * 1.5f, 0.0f, 127.0f));
         const int volume = static_cast<int>(std::clamp(over * 15, 0.0f, 80.0f) * 0.85f);
-        audio_roll(audio, ball.player, speed, volume, 0);
+        audio_roll(audio, ball.player, speed, volume, 0, world.game);
     }
     for (int i = 0; i < max_players; ++i) {
         if (!heard[i]) {
-            audio_roll(audio, i, 0, 0, 0);
+            audio_roll(audio, i, 0, 0, 0, world.game);
         }
     }
+}
+
+// decomp: submode_game_ringout_main_func's ringoutSoundTimer: 30 into the first replay (the end's 30) and 60
+// into the second (its 120), then 29 and 21 the first step the replayed ball falls faster than 0.2
+void play_fall_replay_sounds(Audio& audio, int& wait, const World& world, const World& shown, int ball) {
+    constexpr int first_replay = 30, second_replay = 120;
+    if (world.end != StageEnd::fall_out || is_bonus_stage(world) || fall_out_length(world) < fall_replay_steps - 30) {
+        wait = -1;
+        return;
+    }
+    if (world.end_steps == first_replay) {
+        wait = 30;
+    } else if (world.end_steps == second_replay) {
+        wait = 60;
+    }
+    if (wait > 0) {
+        wait -= 1;
+    }
+    if (wait != 0 || ball < 0 || ball >= static_cast<int>(shown.balls.size()) || shown.balls[ball].vel.y >= -0.2f) {
+        return;
+    }
+    SoundArgs args;
+    args.player = shown.balls[ball].player;
+    args.monkey = shown.players[args.player].monkey;
+    audio_play(audio, sound_monkey_falling, args);
+    audio_play(audio, sound_falling, args);
+    wait = -1;
 }

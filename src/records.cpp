@@ -1,13 +1,17 @@
 #include "records.hpp"
 
+#include "records_party1.hpp"
+
 #include "state.hpp"
 #include "user_folder.hpp"
 #include "screens/stage_hud.hpp"
 #include "world/bowling.hpp"
+#include "world/commend_games.hpp"
 #include "world/golf.hpp"
 #include "world/race.hpp"
 #include "world/shot.hpp"
 #include "world/name_entry.hpp"
+#include "world/world.hpp"
 #include "world/name_entry2.hpp"
 #include "world/play_points.hpp"
 
@@ -16,6 +20,31 @@
 #include <cstring>
 #include <fstream>
 #include <sstream>
+
+// a named row waiting in a party ranking: Records::named_table is this + its type
+static constexpr int party_named = 100;
+// decomp2: apeNames: a party row's name till one is typed (fn_1_120D48)
+static constexpr const char* monkey_names[4] = {" AIAI ", "MEEMEE", " BABY ", "GONGON"};
+
+// a party ranking's table by its type (decomp2: gameRankings): Target 12-13, Bowling 16-22, Golf 23, Dogfight 30-32
+static std::array<RecordRow, 5>* party_table(Records& records, int type) {
+    if (type >= 12 && type <= 15) {
+        return &records.target[static_cast<std::size_t>((type - 12) & 1)];
+    }
+    if (type >= 16 && type <= 22) {
+        return &records.bowling[static_cast<std::size_t>(type - 16)];
+    }
+    if (type == 23) {
+        return &records.golf;
+    }
+    if (type >= 27 && type <= 29) {
+        return &records.shot[static_cast<std::size_t>(type - 27)];
+    }
+    if (type >= 30 && type <= 32) {
+        return &records.dogfight[static_cast<std::size_t>(type - 30)];
+    }
+    return nullptr;
+}
 
 namespace {
 
@@ -26,7 +55,7 @@ int place_party_result(Records& records, const World& world, int player, const R
 
 // decomp2: nameentry2.c rankData's defaults (rankA 0-5, rankScore 0-2)
 void reset_records(Records& records) {
-    static constexpr const char* names[5] = {"AIAI", "MEEMEE", "BABY", "GONGON", "AIAI"};
+    static constexpr const char* names[5] = {" AIAI ", "MEEMEE", " BABY ", "GONGON", " AIAI "};
     for (auto& table : records.shot) {
         for (int i = 0; i < 5; ++i) {
             table[static_cast<std::size_t>(i)] = {names[i], i % 4, 50 - 10 * i};
@@ -43,6 +72,7 @@ void reset_records(Records& records) {
         records.race_lap[static_cast<std::size_t>(c)] = {"AIAI", 0, laps[c]};
     }
     reset_party_records(records);
+    reset_party1_records(records);
     // decomp: load_default_score_records, s_defaultNames
     static constexpr const char* course_names[3][5] = {{"NAG", "@RI", "SHO", "SAK", "A.V"},
                                                        {"NAG", "JAM", "MKA", "ODA", "M.S"},
@@ -76,6 +106,9 @@ std::string records_path() {
 void read_row(std::istringstream& in, RecordRow& row) {
     in >> row.value >> row.monkey;
     std::getline(in >> std::ws, row.name);
+    if (!row.name.empty() && row.name[0] == '|') {
+        row.name = row.name.substr(1, 6); // a party ranking's name of six, its spaces kept
+    }
     row.monkey &= 3;
 }
 
@@ -118,7 +151,7 @@ void load_records(Records& records) {
             row.monkey &= 3;
             row.floor = std::clamp(row.floor, 0, kind == "story" ? 0xFFFF : 0xFF);
             row.extra = kind == "story" ? std::max(row.extra, 0) : std::clamp(row.extra, 0, 3);
-        } else {
+        } else if (!read_party1_row(kind, course, place, in, records)) {
             read_party_row(kind, course, place, in, records);
         }
     }
@@ -135,7 +168,8 @@ void save_records(const Records& records) {
     };
     for (std::size_t c = 0; c < records.shot.size(); ++c) {
         for (std::size_t i = 0; i < 5; ++i) {
-            put("shot", c, i, records.shot[c][i]);
+            const RecordRow& row = records.shot[c][i];
+            file << "shot " << c << ' ' << i << ' ' << row.value << ' ' << row.monkey << " |" << row.name << '\n';
         }
     }
     for (std::size_t c = 0; c < records.race.size(); ++c) {
@@ -145,6 +179,7 @@ void save_records(const Records& records) {
         put("lap", c, 0, records.race_lap[c]);
     }
     save_party_records(records, file);
+    save_party1_records(records, file);
     file << "roll_seen " << (records.roll_seen ? 1 : 0) << " 0\n";
     file << "play_points " << records.play_points << " 0\n";
     for (std::size_t d = 0; d < records.course1.size(); ++d) {
@@ -194,8 +229,12 @@ int hundredths(int steps) {
 // decomp2: fn_1_11E1C0: Shot by score; Race by time, else 5 for the course's best lap alone
 int place_result(Records& records, const World& world, int player, const std::string& name) {
     const RecordRow row = {name, world.players[static_cast<std::size_t>(player)].monkey & 3, 0};
+    if (const int mode = party_ranking1_mode(world); mode >= 0) {
+        return place_party1_result(records, world, player, mode);
+    }
     if (world.screen == Screen::shot) {
         RecordRow score = row;
+        score.name = monkey_names[row.monkey & 3]; // decomp2: fn_1_120D48: till sh_state_ranking's name
         score.value = world.shot.gunners[static_cast<std::size_t>(player)].score;
         return put_in(records.shot[world.shot.course % 3], score, false);
     }
@@ -230,7 +269,11 @@ int place_result(Records& records, const World& world, int player, const std::st
         return put_in(records.course2[static_cast<std::size_t>(table)], score, false);
     }
     if (world.screen != Screen::race) {
-        return place_party_result(records, world, player, row);
+        RecordRow party = row;
+        if (party_ranking_type(world) != 0) {
+            party.name = monkey_names[row.monkey & 3]; // decomp2: fn_1_120D48: till the name is typed
+        }
+        return place_party_result(records, world, player, party);
     }
     const Racer& racer = world.race.racers[static_cast<std::size_t>(player)];
     const std::size_t course = world.race.track % 6;
@@ -290,6 +333,19 @@ static void name_records2(State& state) {
             continue;
         }
         const NameEntry2Player& mine = world.names2.players[static_cast<std::size_t>(slot)];
+        if (records.named_table[s] >= party_named) {
+            // decomp2: fn_1_11F024 state 16's end: the name goes in as the five slide in
+            const bool named = mine.state == Name2State::party_slide || mine.state == Name2State::board ||
+                               mine.state == Name2State::leaving || mine.state == Name2State::done;
+            std::array<RecordRow, 5>* table = party_table(records, records.named_table[s] - party_named);
+            if (world.names2.party != records.named_table[s] - party_named || !named || mine.rank == 0 || table == nullptr) {
+                continue;
+            }
+            (*table)[static_cast<std::size_t>(records.named_place[s])].name.assign(mine.name, name2_length);
+            records.named_place[s] = -1;
+            save_records(records);
+            continue;
+        }
         if (mine.state < Name2State::shown) { // the name filled in (state 4) a step before
             continue;
         }
@@ -307,6 +363,15 @@ static void name_records2(State& state) {
 static void name_records(State& state) {
     Records& records = state.records;
     const World& world = state.world;
+    if (records.loaded && world.ranking1.on) {
+        for (int seat = 0; seat < state.session.seats && seat < 4; ++seat) {
+            const int slot = session_slot(state.session, seat);
+            if (slot >= 0 && slot < max_players && name_party1_row(records, world, seat, slot)) {
+                save_records(records);
+            }
+        }
+        return;
+    }
     if (records.loaded && world.end == StageEnd::name_entry2) {
         name_records2(state);
         return;
@@ -317,7 +382,7 @@ static void name_records(State& state) {
     for (int seat = 0; seat < state.session.seats && seat < 4; ++seat) {
         const int slot = session_slot(state.session, seat);
         const std::size_t s = static_cast<std::size_t>(seat);
-        if (slot < 0 || records.named_place[s] < 0 || records.named_place[s] > 4) {
+        if (slot < 0 || records.named_place[s] < 0 || records.named_place[s] > 4 || records.named_table[s] >= 3) {
             continue;
         }
         const NameRow& entered = world.names.rows[static_cast<std::size_t>(slot)];
@@ -352,7 +417,37 @@ void read_records(Records& records) {
 }
 
 // game 2's: this machine's table for the course, or Story's
+// a party ranking's five on show, the new row as it is typed. decomp2: fn_1_11E790's dispEntries
+static void show_party_records(StageHud& hud, const Records& records, const World& world) {
+    hud.names2.party = world.names2.party;
+    hud.names2.alone = world.names2.alone;
+    const std::array<RecordRow, 5>* table = party_table(const_cast<Records&>(records), world.names2.party);
+    if (!records.loaded || table == nullptr) {
+        return;
+    }
+    for (std::size_t i = 0; i < 5; ++i) {
+        const RecordRow& row = (*table)[i];
+        Ranking2Row& shown = hud.names2.rows[i];
+        std::snprintf(shown.name, sizeof shown.name, "%.6s", row.name.c_str());
+        shown.monkey = row.monkey & 3;
+        shown.score = row.value;
+        shown.bananas = row.floor; // Golf's out and in
+        shown.seconds = row.extra;
+    }
+    const NameEntry2Player& mine = hud.names2.mine;
+    if (mine.rank >= 1 && mine.rank <= 5) {
+        Ranking2Row& row = hud.names2.rows[mine.rank - 1u];
+        std::snprintf(row.name, sizeof row.name, "%.6s", mine.name);
+        row.monkey = mine.monkey;
+    }
+}
+
 static void show_course_records2(StageHud& hud, const Records& records, const World& world) {
+    if (world.names2.party != 0) {
+        show_party_records(hud, records, world);
+        return;
+    }
+    hud.names2.party = 0;
     const int table = world.names2.story ? 4 : course2_table(static_cast<int>(world.run.course));
     hud.names2.mode = table < 0 ? 0 : table;
     hud.names2.total = records.play_points;
@@ -467,9 +562,22 @@ void answer_records(State& state) {
         }
         const int place = place_result(records, state.world, slot, state.settings.name);
         save_records(records);
-        if (state.world.screen == Screen::stage && state.world.end == StageEnd::name_entry2) {
+        if (const int mode = party_ranking1_mode(state.world); mode >= 0) {
+            // decomp: mini_ranking_insert_bowl_rec: an earlier player's row a later one went above moves down
+            for (int before = 0; before < seat; ++before) {
+                const std::size_t b = static_cast<std::size_t>(before);
+                if (place >= 0 && records.named_table[b] == party1_named + mode && records.named_place[b] >= place) {
+                    records.named_place[b] = records.named_place[b] < 4 ? records.named_place[b] + 1 : -1;
+                }
+            }
+            records.named_table[static_cast<std::size_t>(seat)] = party1_named + mode;
+            records.named_place[static_cast<std::size_t>(seat)] = place;
+        } else if (state.world.screen == Screen::stage && state.world.end == StageEnd::name_entry2) {
             const int table = state.world.names2.story ? 4 : course2_table(static_cast<int>(state.world.run.course));
             records.named_table[static_cast<std::size_t>(seat)] = 10 + table;
+            records.named_place[static_cast<std::size_t>(seat)] = place;
+        } else if (party_ranking_type(state.world) != 0) {
+            records.named_table[static_cast<std::size_t>(seat)] = party_named + party_ranking_type(state.world);
             records.named_place[static_cast<std::size_t>(seat)] = place;
         } else if (state.world.screen == Screen::stage && state.world.game == Game::one) {
             records.named_table[static_cast<std::size_t>(seat)] = course1_table(static_cast<int>(state.world.run.course));
@@ -486,7 +594,7 @@ namespace {
 
 // decomp2: nameentry2.c rankData's defaults (rankU16, rankU16x2, rankScore2, rankScore2b)
 void reset_party_records(Records& records) {
-    static constexpr const char* names[5] = {"AIAI", "MEEMEE", "BABY", "GONGON", "AIAI"};
+    static constexpr const char* names[5] = {" AIAI ", "MEEMEE", " BABY ", "GONGON", " AIAI "};
     static constexpr int bowling[7][5] = {{50, 40, 30, 20, 10}, {50, 40, 30, 20, 10}, {50, 40, 30, 20, 10},
                                           {3, 2, 2, 1, 1},      {25, 20, 15, 10, 5},  {25, 20, 15, 10, 5},
                                           {25, 20, 15, 10, 5}};
@@ -498,6 +606,7 @@ void reset_party_records(Records& records) {
         }
         records.golf[i] = row;
         records.golf[i].value = 100 + 20 * static_cast<int>(i); // out and in, 50 each up to 90 each
+        records.golf[i].floor = records.golf[i].extra = 50 + 10 * static_cast<int>(i);
         for (auto& table : records.target) {
             table[i] = row;
         }
@@ -515,6 +624,8 @@ void read_party_row(const std::string& kind, unsigned course, unsigned place, st
         read_row(in, records.bowling[course][place]);
     } else if (kind == "golf" && course == 0) {
         read_row(in, records.golf[place]);
+    } else if (kind == "golf_nines" && course == 0) {
+        in >> records.golf[place].floor >> records.golf[place].extra; // the out and in shown
     } else if (kind == "target" && course < records.target.size()) {
         read_row(in, records.target[course][place]);
     } else if (kind == "dogfight" && course < records.dogfight.size()) {
@@ -525,7 +636,7 @@ void read_party_row(const std::string& kind, unsigned course, unsigned place, st
 void save_party_records(const Records& records, std::ofstream& file) {
     const auto put = [&](const char* kind, std::size_t course, const std::array<RecordRow, 5>& table) {
         for (std::size_t i = 0; i < 5; ++i) {
-            file << kind << ' ' << course << ' ' << i << ' ' << table[i].value << ' ' << table[i].monkey << ' '
+            file << kind << ' ' << course << ' ' << i << ' ' << table[i].value << ' ' << table[i].monkey << " |"
                  << table[i].name << '\n';
         }
     };
@@ -533,6 +644,9 @@ void save_party_records(const Records& records, std::ofstream& file) {
         put("bowling", c, records.bowling[c]);
     }
     put("golf", 0, records.golf);
+    for (std::size_t i = 0; i < 5; ++i) {
+        file << "golf_nines 0 " << i << ' ' << records.golf[i].floor << ' ' << records.golf[i].extra << '\n';
+    }
     for (std::size_t c = 0; c < records.target.size(); ++c) {
         put("target", c, records.target[c]);
     }
@@ -568,6 +682,8 @@ int place_party_result(Records& records, const World& world, int player, const R
     }
     case Screen::golf:
         result.value = golf_total(world.golf, world.golf.golfers[p], 0, golf_holes - 1);
+        result.floor = golf_total(world.golf, world.golf.golfers[p], 0, 8);
+        result.extra = golf_total(world.golf, world.golf.golfers[p], 9, golf_holes - 1);
         return put_in(records.golf, result, true);
     case Screen::target:
         result.value = world.target.fliers[p].score;

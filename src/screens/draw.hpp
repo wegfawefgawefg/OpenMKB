@@ -30,6 +30,9 @@ struct Pictures {
     std::array<std::future<std::vector<Texture>>, bank_count> reading;
     std::vector<std::string> stage2_names; // story_pictures.cpp
     std::vector<TextureId> story;
+    // game 1's clock: the bomb's fuse and its spark (bomb_fuse.cpp)
+    bool fuse_loaded = false;
+    ModelId fuse = -1, fuse_fire = -1;
 };
 
 // what drawing needs, for one frame
@@ -62,6 +65,7 @@ struct Canvas {
     float shift_x = 0; // and right: a page sliding in
     // all that is drawn squashed (1 as it is) about a point of the 640x480 screen: rows growing in
     float squash_x = 1, squash_y = 1, squash_at_x = 320, squash_at_y = 240;
+    float fade = 1; // all that is drawn this much there (1 as it is): rows going out
     bool look2 = false; // draw_wood, draw_title and the pages' rows as game 2's menus have them
     bool golf2 = false; // game 1's golf pictures (bank_glf) come from game 2's bmp_glf2.tpl
     bool bowl2 = false; // and bowling's (bank_bwl) from game 2's bmp_bwl.tpl, where it has them

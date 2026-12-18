@@ -69,15 +69,17 @@ SentAnswer boards_send(const std::string& key, const std::string& name, const st
     }
     answer.okay = true;
     answer.taken = json->value("ok", false);
+    answer.pending = json->value("pending", false);
     answer.why = words(*json, "why");
     answer.place = number(*json, "place");
     answer.total = number(*json, "total");
     return answer;
 }
 
-BoardAnswer boards_get(const std::string& board, const std::string& sim, bool week, const std::string& key) {
+BoardAnswer boards_get(const std::string& board, int epoch, bool week, const std::string& key) {
     BoardAnswer answer;
-    const std::string path = std::string(boards_path) + "/board?board=" + escaped(board) + "&sim=" + escaped(sim) +
+    const std::string path = std::string(boards_path) + "/board?board=" + escaped(board) +
+                             "&epoch=" + std::to_string(epoch) +
                              "&week=" + (week ? "1" : "0") + "&key=" + escaped(key);
     const auto json = rooms_detail::http(boards_url(), path, nullptr, answer.error);
     if (!json) {

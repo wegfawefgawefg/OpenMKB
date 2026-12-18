@@ -36,6 +36,12 @@ struct FightView {
     float glove2_radius = 1, metal2_radius = 1;
     ModelId spring2 = -1;
     ModelId crown2 = -1; // over the leaders, m_fight2.gma's
+    // the ring bell's stand, bell and hammer (0x91 to 0x93), and the stand's reach
+    ModelId bell2[3] = {-1, -1, -1};
+    float bell2_radius = 1;
+    // game 1's: m_fight.gma's 0x3D, 0x3F and 0x3E
+    ModelId bell1[3] = {-1, -1, -1};
+    float bell1_radius = 1;
     FightFraming framing;
 };
 
@@ -50,7 +56,12 @@ void add_fight_effects(Effects& effects, const World& world);
 // `locals`: the players at this machine; `aspect`: the view's
 void draw_fight(const FightView& view, const World& last, const World& world, std::span<const int> locals,
                 float part, float aspect, Scene& scene);
+// fight_bell.cpp: the ring bell, in a scene of its own over `fight` (false: none now)
+bool draw_fight_bell(const FightView& view, const World& world, float part, float aspect, const Scene& fight,
+                     Scene& scene);
 // fight_markers.cpp: the rings round the balls, the markers over them
+// fight_letterbox.cpp: game 2's bars over the top and bottom as a round opens
+void add_fight_letterbox(const World& world, float part, float aspect, Scene& scene);
 void draw_fight_rings(const FightView& view, const World& last, const World& world, float part, Scene& scene);
 void draw_fight_markers(const FightView& view, const World& last, const World& world, std::span<const int> locals,
                         float part, float aspect, Scene& scene);

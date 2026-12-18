@@ -163,6 +163,9 @@ static void step_stage_parts(AttractHowto& howto, const Stage& stage) {
 }
 
 static void say(AttractHowto& howto, int line) {
+    if (howto.skipped) {
+        return; // decomp: submode_adv_info_main_func's !(courseFlags & (1 << 13))
+    }
     if (line == 16) {
         howto.box_y = 200;
     } else if (line == 17) {
@@ -316,7 +319,7 @@ static void turn_faces(AttractHowto& howto) {
 // decomp: monkey_sprite_draw's adv path: in from above at 4319, out to the sides at the end
 static void step_faces(AttractHowto& howto, const View& view) {
     howto.last_face_angle = howto.face_angle;
-    if (howto.timer == tables(howto).faces_at) {
+    if (howto.timer == tables(howto).faces_at && !howto.skipped) {
         howto.faces = true;
         howto.drop = 32;
     }
@@ -334,6 +337,22 @@ static void step_faces(AttractHowto& howto, const View& view) {
         turn_faces(howto);
     } else {
         howto.face_angle += 0x180;
+    }
+}
+
+void close_attract_howto(AttractHowto& howto) {
+    howto.skipped = true;
+    if (howto.phase != SpeechPhase::none && howto.phase != SpeechPhase::closing) {
+        howto.phase = SpeechPhase::closing;
+        howto.box_steps = 0;
+    }
+    howto.next_line = -1;
+    if (howto.title_phase != SpeechPhase::none && howto.title_phase != SpeechPhase::closing) {
+        howto.title_phase = SpeechPhase::closing;
+        howto.title_steps = 0;
+    }
+    if (howto.faces && howto.drop >= 0) {
+        howto.drop = -31;
     }
 }
 

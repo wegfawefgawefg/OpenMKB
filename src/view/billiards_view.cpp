@@ -10,6 +10,8 @@
 
 #include <SDL3/SDL_log.h>
 
+#include <cmath>
+
 // m_bill.gma's models. decomp: bil_draw, ballGmaModels
 enum : int { cue_model = 0, table_model = 1, nine_glow = 51 };
 // the room round the table: BILL_CEIL, BILL_PILLAR00-03, BILL_TANA
@@ -179,8 +181,106 @@ static void step_ball_monkeys(BilliardsView& view, const Monkeys& monkeys, const
     }
 }
 
+// a place given in front of the camera, in the world
+static Mtx from_camera(const Mtx& camera, const Mtx& local) {
+    Mtx back = identity();
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            back.m[r][c] = camera.m[c][r];
+        }
+    }
+    const Vec3 at = inverse_point(camera, {0, 0, 0});
+    back.m[0][3] = at.x;
+    back.m[1][3] = at.y;
+    back.m[2][3] = at.z;
+    return multiply(back, local);
+}
+
+static bool lag_computer(const World& world, int who) {
+    return who == computer || (who < max_players && !plays(world.players[who]));
+}
+
+// decomp2: bil_draw's 'spin ball' in the lag: each side's ape in its ball, in the box at the top
+// left of its half (0.008 at 0.2 in front: 24 pixels a half ball, at x 44 and 360, y 51 of 640 x 480),
+// seen from behind; the box is the HUD's
+static void draw_lag_spin_balls(const BilliardsView& view, const World& world, float part, float aspect,
+                                Scene& scene) {
+    const Billiards& billiards = world.billiards;
+    if (billiards.phase != PoolPhase::lag || view.first2 < 0) {
+        return;
+    }
+    const float depth = 0.1f + scene.near_z;
+    const float unit = depth * std::tan(scene.fov_y * 3.14159265f / 360) / 240;
+    const float size = 48 * unit; // a table unit, so the ball's 0.5 is 24 pixels
+    for (int side = 0; side < 2; ++side) {
+        const int who = lag_shooter(billiards, side);
+        if (who < 0 || billiards.shooters[who].shot || billiards.balls[side].state == 0) {
+            continue;
+        }
+        const float x = side == 0 ? 44.0f : 360.0f;
+        Mtx local = translation({(x / 320 - 1) * 240 * aspect * unit, (240 - 51.0f) * unit, -depth});
+        scale(local, {size, size, size});
+        const Mtx place = from_camera(scene.camera, local);
+        if (pool_ape_shown(view, world, side)) {
+            const std::size_t at = static_cast<std::size_t>(side);
+            draw_ape(view.apes[at], view.ape_files[static_cast<std::size_t>(view.ape_chara[at])], place, part, scene);
+        }
+        // the ball turned as it lies, standing on its foot as the table's
+        Mtx turned = multiply(local, to_mtx(billiards.balls[side].orient));
+        translate(turned, {0, -0.5f, 0});
+        ModelDraw& draw = add_model(scene, view.first2 + view.balls2, from_camera(scene.camera, turned), 0.6f, Sort::none);
+        draw.fog = false;
+    }
+}
+
+// decomp2: bil_draw's players' marks over the cue balls: through the lag, a white arrow at each side's
+// ball (narrowing and widening, 0x400 a step) with 1P..4P or COM left of it, 40 pixels a unit whatever
+// the distance; at the break's placing the breaker's alone
+static void draw_lag_marks(const BilliardsView& view, const World& world, Scene& scene) {
+    const Billiards& billiards = world.billiards;
+    const bool lag = billiards.phase == PoolPhase::lag || billiards.phase == PoolPhase::lag_shot ||
+                     billiards.phase == PoolPhase::lag_roll || billiards.phase == PoolPhase::lag_result;
+    if (!lag || view.first2 < 0) {
+        return;
+    }
+    const float tan_half = std::tan(scene.fov_y * 3.14159265f / 360);
+    // bilMarkAngle: up 0x400 a step from -0x4000 to 0x4000 and round again
+    const int angle = static_cast<int>(world.tick * 0x400u % 0x8400u) - 0x4000;
+    const float narrow = cosine(static_cast<Angle>(angle));
+    for (int side = 0; side < 2; ++side) {
+        const int who = lag_shooter(billiards, side);
+        if (who < 0 || billiards.balls[side].state != 1) {
+            continue;
+        }
+        const Vec3 at = transform_point(scene.camera, billiards.balls[side].pos);
+        const float far = length(at);
+        if (far <= 5) {
+            continue;
+        }
+        const float len = 1 - 5 / far;
+        Mtx local = translation(at * len);
+        rotate_z(local, 0x4000);
+        translate(local, {0, 0.5f * len, 0});
+        const float s = (far - 5) * tan_half * 40 / 240;
+        scale(local, {s, s, s});
+        Mtx arrow = local;
+        scale(arrow, {narrow, 1, 1});
+        ModelDraw& head = add_model(scene, view.first2, from_camera(scene.camera, arrow), 1, Sort::translucent);
+        head.fog = false;
+        const bool cpu = lag_computer(world, who);
+        if (!cpu && who >= 4) {
+            continue;
+        }
+        rotate_z(local, -0x4000);
+        translate(local, {cpu ? -1.135895f : -0.865895f, -0.865895f, 0});
+        ModelDraw& label = add_model(scene, view.first2 + (cpu ? 38 : 34 + who), from_camera(scene.camera, local), 1,
+                                     Sort::translucent);
+        label.fog = false;
+    }
+}
+
 void draw_billiards(BilliardsView& view, const Monkeys& monkeys, const World& last, const World& world, int player,
-                    float part, Scene& scene) {
+                    float part, float aspect, Scene& scene) {
     if (view.first < 0) {
         return;
     }
@@ -206,7 +306,10 @@ void draw_billiards(BilliardsView& view, const Monkeys& monkeys, const World& la
         if (billiards.together && (i == 0 || i > most_numbered)) {
             continue;
         }
-        const int number = i <= most_numbered ? i : 0;
+        // the lag's two balls are both cue balls (Dolphin: both white)
+        const bool lag = billiards.phase == PoolPhase::lag || billiards.phase == PoolPhase::lag_shot ||
+                         billiards.phase == PoolPhase::lag_roll || billiards.phase == PoolPhase::lag_result;
+        const int number = i <= most_numbered && !(lag && i == 1) ? i : 0;
         // a numbered ball is half clear, with a monkey in it
         const MonkeyView& monkey = view.ball_monkeys[static_cast<std::size_t>(number)];
         const float clear = two ? (pool_ape_shown(view, world, i) ? 0.6f : 1.0f) : number > 0 && monkey.used ? 0.6f : 1.0f;
@@ -229,6 +332,10 @@ void draw_billiards(BilliardsView& view, const Monkeys& monkeys, const World& la
         }
         add_model(scene, view.first + ball_models[std::min(number, numbered_balls)], ball_place_now(before, ball, part),
                   clear, Sort::all);
+    }
+    if (two) {
+        draw_lag_marks(view, world, scene);
+        draw_lag_spin_balls(view, world, part, aspect, scene);
     }
     const TableBall& nine = billiards.balls[key_ball(billiards)];
     if (nine.state != 0) {

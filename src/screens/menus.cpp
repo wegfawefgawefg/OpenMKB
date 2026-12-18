@@ -36,10 +36,6 @@ static ItemPlace item_place(const World& world, MenuPage page, int item) {
         }
         return {320, 150 + static_cast<float>(item) * 44, 150, 18};
     case MenuPage::modes:
-        // with an Extra's row, five: closer and a little lower, clear of the description
-        if (menu_count(world, page) > course_modes + 1) {
-            return {320, 140 + static_cast<float>(item) * 52, 150, 23};
-        }
         return {320, 150 + static_cast<float>(item) * 60, 150, 28};
     case MenuPage::practice_floors:
         return practice_place(item);
@@ -58,7 +54,7 @@ static const char* page_title(MenuPage page) {
     case MenuPage::bowling:
         return "Monkey Bowling";
     case MenuPage::modes:
-        return "How to play it";
+        return "Mode";
     case MenuPage::practice_floors:
         return "Practice";
     case MenuPage::golf:
@@ -86,14 +82,10 @@ static const char* page_title(MenuPage page) {
 }
 
 static std::string item_words(const World& world, MenuPage page, int item) {
-    static const char* const modes[course_modes + 1] = {"Everyone to the goal, as the original",
-                                                        "Best time, retry all you like", "First through the goal wins",
-                                                        "One floor over and over"};
-    if (page == MenuPage::modes && item > course_modes) {
-        const Course extra = course_extra(static_cast<Course>(world.rush.picked_course));
-        return std::string(practice_course_name(extra)) + ": its " + std::to_string(course_floors(extra).size()) +
-               " floors, straight away";
-    }
+    static const char* const modes[course_modes + 1] = {"Everyone reaches the goal, as in the original",
+                                                        "Retry as often as you like; best time wins",
+                                                        "First through the goal wins the floor",
+                                                        "Play one floor over and over"};
     if (page == MenuPage::modes) {
         return modes[item % (course_modes + 1)];
     }
@@ -105,29 +97,29 @@ static std::string item_words(const World& world, MenuPage page, int item) {
     }
     switch (page) {
     case MenuPage::target:
-        return "Fly, and land where the points are";
+        return "Fly, then land on the targets for points";
     case MenuPage::bowling:
         return world.bowling_challenge != 0 ? "Knock down the ten patterns' pins" : "Ten frames, a lane each";
     case MenuPage::golf:
-        return "Putt round the holes in the fewest strokes";
+        return "Putt around the holes in the fewest strokes";
     case MenuPage::baseball:
         return "Two teams: bat, pitch and field";
     case MenuPage::tennis:
-        return "Rally over the net and keep it in";
+        return "Rally over the net and keep the ball in";
     case MenuPage::billiards:
-        return "9-ball: the lowest ball first, the 9 wins the rack";
+        return "9-ball: hit the lowest ball first; sinking the 9 wins";
     case MenuPage::fight:
         return "Punch everyone out of the ring";
     case MenuPage::race:
-        return "Off to the start line";
+        return "Race around the track";
     case MenuPage::dogfight:
-        return "Shoot the others down, gather points in the air";
+        return "Shoot the others down and collect points";
     case MenuPage::soccer:
-        return "Five a side; the computer fills the teams";
+        return "Five a side; the computer fills out the teams";
     case MenuPage::boat:
-        return "Row: L and R by turns, or the stick side to side";
+        return "Row with L and R in turn, or the stick side to side";
     case MenuPage::shot:
-        return "Aim with the stick or mouse, {accept} fires; shoot what flies";
+        return "Aim with the stick or mouse, {accept} to fire";
     default:
         break;
     }
@@ -139,9 +131,7 @@ static void draw_mode_row(Canvas& canvas, const ItemLook& item, const World& wor
     const ItemPlace place = item_place(world, MenuPage::modes, index);
     draw_wood(canvas, item.x - place.half_width, item.y - place.half_height, 2 * place.half_width, 2 * place.half_height);
     const bool picked = world.menu.cursor == index;
-    const char* name = index <= course_modes
-                           ? names[index]
-                           : practice_course_name(course_extra(static_cast<Course>(world.rush.picked_course)));
+    const char* name = names[index % (course_modes + 1)];
     draw_words_fit(canvas, name, item.x, item.y - 1, Align::centre, picked ? ui_bright : ui_dull, picked ? 1.1f : 0.9f,
                    2 * place.half_width - 16);
 }
@@ -213,16 +203,19 @@ static ItemLook item_look(const State& state, const Canvas& canvas, int index) {
                       is_menu2(menu.page) || (menu.page == MenuPage::first && index >= first_party);
     ItemLook look;
     look.x = place.x;
-    look.y = place.y - (sign || is_front(menu.page) ? 0 : 14 * lift);
+    // game 1's picked plate goes up 30 (platePos y - 30)
+    look.y = place.y - (sign || is_front(menu.page) ? 0 : 30 * lift);
     look.scale = menu.page == MenuPage::first                                        ? 0.9f + 0.1f * lift
                  : menu.page == MenuPage::main                                       ? 1 + (main_grow - 1) * lift
                  : menu.page == MenuPage::party_games                                ? 1 + (party_grow - 1) * lift
                  : menu.page == MenuPage::target                                     ? 1.05f + 0.25f * lift
                                                                                      : 0.75f + 0.35f * lift;
-    const float bright = menu_ready(menu.page, index) ? 0.75f + 0.25f * lift : 0.35f;
+    // the rest dimmed: game 1's plates to 128, game 2's rows to 0xA0
+    const float dim = canvas.look2 ? 160 / 255.0f : 128 / 255.0f;
+    const float bright = menu_ready(menu.page, index) ? dim + (1 - dim) * lift : 0.35f;
     look.colour = {bright, bright, bright, 1};
     look.add = {0, 0, 0, 0};
-    if (menu.accept_steps > 0) {
+    if (menu.accept_steps > 0 && canvas.look2) {
         // what was taken eases to the middle a fifth of the way a step, grows to 1.1 and flashes;
         // the rest fade in 12. decomp2: sprite_menu_basic_tick (userVar 3, 4)
         const float gone = static_cast<float>(menu_take_steps(state.seen) - menu.accept_steps) + canvas.part;
@@ -238,8 +231,30 @@ static ItemLook item_look(const State& state, const Canvas& canvas, int index) {
         }
         const float flash = 0.25f * std::sin(std::fmod(gone, 15.0f) * 0x492 * 3.14159265f / 32768);
         look.add = {flash, flash, flash, 0};
-    } else if (picked && menu_ready(menu.page, index)) {
-        const float pulse = 0.2f * std::abs(std::sin(state.pages.seconds * 2.9f));
+    } else if (menu.accept_steps > 0) {
+        // game 1's: what was taken eases to the middle a tenth of the way a step, grows 1.1 to 1.3 at 0.05
+        // and blinks, 128 added every other 4 steps; the rest drop to half and fade over 15.
+        // decomp: sel_ngc_plate_main (SEL_PLATE_CONFIRMED, SEL_PLATE_FADE_OUT, SEL_PLATE_FADING)
+        const float gone = static_cast<float>(menu_take_steps(state.seen) - menu.accept_steps) + canvas.part;
+        if (!picked) {
+            look.colour.a *= sign ? 1 : std::max(0.0f, (15 - gone) / 30);
+            return look;
+        }
+        if (!sign) {
+            const float far = 1 - std::pow(0.9f, gone);
+            look.x += (320 - look.x) * far;
+            look.y += (220 - look.y) * far;
+            look.scale *= 1 + (1.3f / 1.1f - 1) * (1 - std::pow(0.95f, gone));
+        }
+        const float blink = (static_cast<int>(gone) & 4) != 0 ? 128 / 255.0f : 0;
+        look.add = {blink, blink, blink, 0};
+    } else if (picked && menu_ready(menu.page, index) && canvas.look2) {
+        // game 2's picked row: 32 on the first screen, 64 on the rest, x |sin(counter x 0x180)|, its
+        // counter from when it has grown in. decomp2: sprite_menu_basic_disp, sprite_menu_basic_tick (userVar 2).
+        // Game 1's picked plate has no light of its own (sel_ngc_plate_main: add 0)
+        const float counter = std::max(0.0f, motion.steps - static_cast<float>(index) - 8);
+        const float amp = (menu.page == MenuPage::first ? 32 : 64) / 255.0f;
+        const float pulse = amp * std::abs(std::sin(counter * 0x180 * 3.14159265f / 32768));
         look.add = {pulse, pulse, pulse, 0};
     }
     return look;
@@ -295,6 +310,12 @@ static void use_mouse(State& state) {
         }
     }
     in.hover = in.hover || (under >= 0 && menu_ready(menu.page, under));
+    // Story's board's buttons give the pad's
+    const int button = menu.page == MenuPage::story_stages ? story_button_at(in.mouse_x, in.mouse_y) : -1;
+    in.hover = in.hover || button >= 0;
+    if (button >= 0 && in.clicked) {
+        state.menu_keys |= story_button_press(button);
+    }
     if (under >= 0 && (in.clicked || (in.mouse_moved && menu.cursor != under))) {
         send_as_leader(state, {CommandKind::pick, static_cast<std::uint8_t>(under),
                                static_cast<std::int16_t>(in.clicked ? 1 : 0)});
@@ -508,6 +529,8 @@ void run_menu(State& state, Canvas& canvas, float seconds) {
         menu_take_steps(state.seen) == menu_start_steps && state.fade.kind != FadeKind::out &&
         state.fade.kind != FadeKind::hold) {
         start_screen_fade(state.fade, FadeKind::out, {0, 0, 0, 1}, menu.accept_steps, true);
+        // Story's row takes the music to 1 of 100, the rest to nothing
+        state.fade.music_least = menu.page == MenuPage::main && menu.cursor == main_story ? 0.01f : 0;
     }
     const Theme theme = menu_theme(state.seen);
     draw_menu_backdrop(canvas, state.backdrop, state.pages.seconds);
@@ -517,6 +540,10 @@ void run_menu(State& state, Canvas& canvas, float seconds) {
     }
     draw_page2(canvas, state.seen, state.story_board);
     if (menu.page == MenuPage::story_stages) {
+        // its buttons with the titles, under the board as it lands
+        const bool pointing = state.ui.pointing && leading_seat(state) >= 0 && state.pages.open.empty();
+        draw_story_buttons(canvas, state.story_board,
+                           pointing ? story_button_at(state.ui.mouse_x, state.ui.mouse_y) : -1);
         draw_story_board3d(state.story_board, canvas, state.seen);
     }
     // the logo of the cursor's game grows, the other's shrinks, on the backdrop's spring
@@ -598,13 +625,17 @@ void play_menu_sounds(Audio& audio, const World& world, const Backdrop& backdrop
     if (world.screen == Screen::menu) {
         // the world's own song 30 steps after a stage is picked. decomp2: scen_sel.c case 6, fn_1_32DC8
         const bool story = world.menu.page == MenuPage::story_stages;
+        // back from a stage the world's song plays on (dmd_scen_return_init asks for none); till the board's
+        // stage is known, whatever plays stays
+        const bool world_song = audio.music.game == Game::two && audio.music.track != 0 &&
+                                (story_song < 0 || audio.music.track == story_song);
         if (story && story_leave_steps(world) >= 30 && story_song >= 0) {
             audio_music(audio, Game::two, story_song, 0.1f);
-        } else {
+        } else if (!story || !world_song) {
             play_theme_music(audio, backdrop, story, false, party2_chosen(world));
         }
         for (int i = 0; i < max_players; ++i) {
-            audio_roll(audio, i, 0, 0, 0);
+            audio_roll(audio, i, 0, 0, 0, Game::one);
         }
     }
     for (int i = 0; i < world.cue_count; ++i) {
@@ -637,8 +668,8 @@ void play_menu_sounds(Audio& audio, const World& world, const Backdrop& backdrop
                 audio_play(audio, sound2(826));
             } else if (page == MenuPage::main && item == main_master2) {
                 audio_play(audio, sound2(841));
-            } else if (page == MenuPage::main && item != main_master) {
-                // game 1's Master has no word of its own
+            } else if (page == MenuPage::main && (item <= main_expert || (item >= main_beginner2 && item <= main_expert2))) {
+                // game 1's Master and the Extras have no word of their own
                 audio_play(audio, sound1(0x216 + (item < main_first2 ? item : item - main_beginner2)));
             } else if (page == MenuPage::party_games && item == party_race) {
                 audio_play(audio, sound1(0x21C));

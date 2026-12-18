@@ -15,8 +15,133 @@ In each group the most visible gaps come first.
 
 - `src/view/stage2_view.cpp`: background and foreground objects with their keyframe motion (one clock: the
   world tick), one texture scroll per object (StageFlipbookAnims +0x10) and per anim group (0xD8), goals,
-  switches (pulsing glow), wormholes (fade near the camera), stage fog with its keyframes, stages 340 and 348's
-  hand-drawn models.
+  switches (pulsing glow), wormholes (fade near the camera), stage fog with its keyframes, stage 340's
+  hand-drawn box, the stage light's keyframes (animate_stage_light, stage 140 only). Fog and light run on the
+  groups' clock (`stage_time`, the original's u_stageTimer), and a stage with no loop reads their keys at the
+  step count itself, not in seconds, as animate_stage_fog and animate_stage_light do.
+- `src/view/stage2_by_hand.cpp` (2026-12-17): what g_handle_hardcoded_special_case_stages and
+  g_special_load_for_st348 draw by hand. Stages 15 and 229: stage model 6 (229: 52) dropped along the world's light
+  from 16 spots that follow group 1, black at alpha 0.5; 30 and 263: common model 103 at 0.4 under each group with
+  spheres; 320: stage model 79 under every group but the first, turned and sized by the group's id. All depth tested
+  without depth write and pulled 0.99 (0.95) toward the eye. Stage 348: the shells (models 3-7) in two lots, the
+  ones the ball is beyond sorted as if at the ball's place x 1.1 and the rest at x 0.9 (in camera space), each lot in
+  the original's order by where the eye and ball are in group 1. Checked against Dolphin (`smb2-place.py`, below):
+  15's disc shadows on the floor match (the first pairs were matched by the platforms' height, as the discs seemed
+  about 30 frames apart: that was the placement, see "Stage clocks" below; placed after the start, at the same clock
+  they match); 348's shells match at play start and 3 s in; 30 shows no shadow in
+  either from the slope (the discs are under the balls' plate); 320's train was not caught in view.
+- Dolphin placement for side by sides: `../the SMB1 decomp/tools/dolphin/scripts/smb2-place.py PREFIX --stage N
+  [--place=X,Y,Z,YAW,SPEED] [--play F] [--wait W] [--every E --count C]` (the same placement as `--place`; give
+  negative numbers as `--place=...`). Dolphin field = ours frame + about 58 at the same HUD clock (ours `--place
+  360` and `--frames 411` against `--play 420 --wait 49`). Stage 140 shows no frame in Dolphin by the debug select.
+- Stage clocks against Dolphin (2026-12-17, RAM read every field from the debug select: stages 15, 30 and 320; game 1
+  from Beginner 1 started from the menus). The debug select goes through smd_game_ready_init like a course does, so
+  the clocks are the same either way. Game 1 matches (u_stageTimer + HUD clock = 3719). Game 2: (1) the groups'
+  frames are 360 at READY's last step and 361 at GO's (the intro frame, 360 - submodeTimer, stops when info flag 8
+  is cleared), ours holds 360 for GO too, so our groups run one step behind the HUD clock on every game 2 stage
+  (group frame + clock: 3960 there, 3959 ours); (2) u_stageTimer (our stage_time: fog, the stage light, background
+  objects on the stage timer) is 360 at GO in game 2 (360 - submodeTimer through READY), ours 120 as game 1, so 240
+  steps behind; generator_view adds the 240 back by hand. Both are stage play (src/world/groups.cpp, groups2.cpp),
+  left for the owner (backlog, "Game 2's stages"). Stage 15 starts the ball on the fast-forward switch (mode 3, group
+  id 1): the drop touches it on READY's last frame (the original collides balls with switches whatever the ball's
+  state) and the discs run at double speed from GO's next step, in both. Ours `--place 360` comes before that touch
+  and leaves the discs at single speed, while Dolphin's `--play 420` lands just after it, so placed side by sides of
+  15 drift apart; place after about frame 400 (Dolphin `--play` 460 or more).
+- `src/view/wormhole_view.cpp` (2026-12-17): rend_efc_wormhole.c. Each frame, when a surface is in view, the
+  background, stage and things are drawn again from the wormhole nearest the camera turned onto its destination
+  (camera x T_src x Ry(0x8000) x T_dest^-1), into a 512x512 picture of only the screen part the surfaces cover,
+  near plane at the nearest surface (the original's proj[6] = rect.z), no balls, no wormhole frames. The surface
+  (WORM_SURFACE) shows it at the screen place times (0x7F, 0x8F, 0xEF), alpha 0.2 + model_near_camera_alpha, gone
+  under 0.045 of the view's half height; culled from behind, where the frame's black plate shows. A ball within 20 radii of the nearest one's plane throws off fragments
+  (common 43-49) and rings (43), drawn into a 128x128 screen picture whose red bends the view (1/8 of it, in
+  texels of a 128-across copy) and adds common model 94 through them. The flash after going through (fn_1_DF5FC,
+  fn_1_E2164, fn_1_E23B4: 240 down by 4 a step to 64, the last picture turned round, tinted (0xDF, 0xE1, 0xEF) and
+  laid over the next frame through model 94's red): ours has no last picture to feed back, so it darkens the view
+  by what that feedback leaves of a still view, through the same mask. Dolphin's is darker in the first frames,
+  with a sharper light oval in the middle: approximate.
+- `src/view/generator_view.cpp`: generators (g_draw_generator_models, common model 35; only stage 195, three in group 7,
+  drawn only when the stage header's own generator count (0x9C) is not 0: it is 3 there). Checked in Dolphin
+  (2026-12-17, `the SMB1 decomp/tools/dolphin/scripts/smb2-pokes.py stage 195`): the original draws them, and at the stage
+  start they are a tall red spike (sy keys 1, 10, 1), a green dot and a see-through blue ellipse. The first port showed
+  three flat red discs because it ran them on our stage_time, 0 at READY's start, so every key read its first value; the
+  original runs them on stageInfo.unk0, held at 360 through READY and going on from there in play (fixed on `pics`).
+  Not the same as Dolphin yet: the READY fly-in's framing of stage 195 differs from ours. Its green "A" discs are its
+  five switches (SWITCH1_* at z -8.5): the stage has no model ending in BUTTON_P/S/R/FF/FR, so find_button_models
+  falls back to common model 92, which ours now does too (2026-12-17, minimap icons included). Its mirror floor is in
+  (below).
+- `src/view/stage2_mirror.cpp`: game 2's flat mirrors (rend_efc_mirror.c; g_init_rendefc_for_stage: the main game,
+  a stage whose header lists mirrors). The models are read per group (stage file group 0x84 count, 0x88 list of 0xC;
+  the decomp's field names unk8C/unk90 are SMB1's). While one is in view, the background, things, balls, apes and
+  effects are drawn mirrored in the level plane at the first header mirror's middle into a 640x448 picture (not the
+  stage: g_draw_stage draws nothing with polyDisp's flag 4; GX has no clip plane), then each group's mirror models in
+  its place with `SurfaceKind::flat_mirror`: the picture at the screen place added to the lit colour (CPREV + TEXC,
+  alpha kept), or on shapes with layers in its place, bent by (alpha + blue - 256) / 6 texels of the first layer at
+  uv 0. Made pictures may now be 640 across. Checked with Dolphin on stage 195 (play start and the ball placed at
+  (5, 0.5, 22) and (-9.5, 0.5, 14), yaw 0): the rainbow floor, the mirrored trees, goal and timer match; its MIR
+  models have no layers. Stage 159 differs (backlog). Game 1's mirrors (stages 92, 103, 110) are unchanged, pixel
+  for pixel.
+- Stage 159's lane mirror (MIR_STAGE179_NEW: two triangles at y -0.376 over the lane top at -0.391, z -15.9 to 5.1,
+  translucent, vertex colour (255, 255, 253, 51), no layers so avdisp gives it flag 0x80 and a pass-through stage,
+  0x100 so the vertex alpha is the alpha) shows nothing in Dolphin; ours shows the reflection and a glow under the
+  ball. Checked in Dolphin (2026-12-17, state smb2-stage-159-play.sav, its four vertex alphas poked in RAM): 0x33
+  nothing, 0x40 barely, 0x80 a pale film (about 0.36 of white over the wood) with a glow under the ball, 0xC0 most of
+  the way, 0xFF opaque white; depth is not it. The copied picture's alpha (TEXA, which the TEV stage multiplies in)
+  is 255 everywhere when Dolphin copies to RAM (RGB8_Z24 EFB), and the lane is the same with copies to RAM or to
+  textures. With the vertex colour poked black the lane darkens by about the same amount whatever its colour
+  (alpha 0.2: -52 -53 -57), which plain alpha blending of (CPREV + TEXC) can't give. The cause is not found; ours
+  is unchanged (backlog).
+- Game 2's wavy mirror on Bowling 2's lane (stage 159; rend_efc_wavy_mirror_init, make_wavy_mirror_texture,
+  make_wavy_mirror_bump_texture, draw_wavy_mirror_surface; view.cpp add_bowling2_reflection, bowling_view2.cpp
+  draw_bowling2_mirror, SurfaceKind::wavy_mirror). The scene is drawn reflected about y -0.39 (the stage switch:
+  159 and 179 -0.39, 138-140 -0.4, else 0.02) into a 640x224 copy. A bump is drawn from MIR_STAGE179_NEW and MIR_NEW
+  (or the bent SOFT_LNE_MIR_NEW_vtx): common model 97's picture at (0.5 + n.x, 0.5 + n.y) / (1 + n.z), n the
+  model's normal with y dropped, turned by the view, copied GB8 and read as IA8. The same models are then drawn
+  with the copy at the screen place, bent through GX_ITF_8/GX_ITB_STU and the matrix (0, 1.6, 0; 1.2, 0, 0) (s
+  from the bump's green, t and u from its blue), colour the copy alone, alpha the constant 0x20 (no colour
+  channel, so the vertex colour and alpha don't count), blended SRCALPHA/INVSRCALPHA. Ours had game 1's wave
+  mirror there, at 0x60 about y 0.02, so the reflection was three times as strong and set too far down. Checked
+  with Dolphin (scratch wavy/dolphin/bowl2.py: sel_ngc's menu_start_bowling as RAM pokes, game type 7, submode
+  0xAB; ours `--bowling2 --aspect 4:3`, frame 400 against 400 fields after the poke) at the position select:
+  the reflected rocket's columns and the facade fall at the same places on the lane, the strength matches. The
+  special mode (bowlingSettings at main_loop lbl_1_bss_1700: mode 2, its level) was shot in both but the lane
+  picks differ, so the bend on a bent lane isn't compared. Stage 159's flat-mirror puzzle (above) is not explained
+  by this: in the main game g_init_rendefc_for_stage takes the flat mirror for a stage with header mirrors before
+  the wavy one, so the wavy code never runs there; in Bowling, where the lane is actually played, its mirror
+  models go through the wavy mirror and their vertex alpha 0x33 is never used.
+- Monkey Boat's water and its wavy mirror (138-140; boat_wave.c, rend_efc_mirror.c's game type 10 paths;
+  src/view/boat_water.cpp, view.cpp add_boat_reflection, SurfaceKind::boat_water and boat_mirror, 2026-12-17).
+  The water is the stage's WAVE_GRIDnn_NODISP_vtx models, which are in no stage model list: the stage never draws
+  them, so ours had no water at all and the milky green was the river bed. Their material is three layers (the
+  128 wave picture multiplied, the same picture added, a 32 grey blob at uv 2 multiplied) on the vertex colour,
+  vertex alpha 0 at the banks to about 0x46, blended SRCALPHA/ONE. fn_14_14334 slides layers 0 and 1 from uv 0
+  (0.002 and -0.002 across, 0.00375/0.007/0.01 down a frame) and bends both through TAR_IND_MAP_B at 4 x uv 0 +
+  4 x the third scroll (0.001/0.002/0.003), matrix (0, 0.03, 0; 0, 0, 0.03), no bias; the waves and whirlpool
+  dips move the vertices (in the vertex shader, from the grids' own vertices, up to six dips at once of the
+  world's eight). Before the water, rend_efc draws the same grids 0.02 lower showing the reflection at 0x40,
+  SRCALPHA/INVSRCALPHA, writing depth; on the boat the surface's indirect stage 0 is overwritten by a second one,
+  so the bump is never used: the bend is TAR_IND_MAP_B at uv 0 + (0, 0.002 a frame), matrix (0, 0.2, 0; 0, 0, 0.2),
+  no bias. The reflection (fn_14_469C) is the apes, the stage's group 8 alone, lifted 300 while the real camera is
+  over the water, and the boats, about y -0.4 (140: the watched boat's water less 0.4), over the clear colour; that
+  blue under the 0x40 is most of the water's colour. Grid 19 on 140 has neither bend nor reflection; FALL01-03
+  are drawn slid, unbent, when the camera is under y -3. The boats' hulls draw in their place
+  (avdisp_draw_model_unculled_sort_none), so they show under the water as the original's do. Checked with Dolphin
+  on all three courses (scratch boatwater/dolphin/boat.py, COURSE 0 to 2 poked into boatMenuSettings at main_loop
+  lbl_1_bss_1708) at fields 600 and 1200 against ours at 316 and 916: blue with the white streaks on all three.
+  Not done: the frustum test (only the 140/150 reach is), fn_14_13144's moving only grids near a camera or ball
+  (ours moves all every frame), the water's own items (draw_items) in the reflection. Ours is a touch whiter
+  than Dolphin's on Flower Garden Side.
+- Balls whose middle is under the plane are left out of the reflection (ball_draw.c); their apes are still drawn,
+  as the original's.
+- Wormhole fronts (stage 28, 5-1; Dolphin 2026-12-17, ball placed in front of each and rolled through): wormhole 0
+  ((-15, 10, -50), yaw 0) and 1 ((0, 0, -154), yaw 0x8000) face -z and +z; from the front the surface shows the far side
+  tinted blue, and the ball's approach throws pale blue rings across it. Compared side by side with ours (`--place`,
+  below; the Dolphin side by RAM pokes of ballInfo[0] and cameraInfo[0] from smb2-stage-28-play.sav): the far side,
+  its tint and the rings match; both frames are drawn, wormhole 1's at the platform's end from the start too. The
+  missing effect reported on 5-1 was from a build before the far side went in (07bc7e9). The flash after going
+  through was missing: now in, approximate (above).
+  `--place F,X,Y,Z,YAW,SPEED` (captures): at frame F player 1's ball is put at X Y Z rolling SPEED a step along YAW
+  degrees, the camera behind it; wormhole 1 from the front is `--game 2 --stage 28 --place 420,0,0.5,-146,0,0.2`,
+  wormhole 0 `--place 420,-15,10.5,-60,180,0.2`.
 - `src/view/jungle_water.cpp`: bg_jun2's waters (the only world whose bg_*.c is ported).
 - `src/view/theme2_lava.cpp`, `theme2_lava_air.cpp`: bg_lava ported (2026-12-08, see World 2). The old
   stand-in slide is gone.
@@ -128,7 +253,8 @@ frame runs. Not compared against the real game side by side.
 
 ## World 1: jungle (theme 19, bg_jun2.c, JUN_ models)
 
-Capture: stage 1. Waterfalls bend and drift; looks right.
+Capture: stage 1. Waterfalls bend and drift; looks right. Compared with Dolphin at play start (2026-12-17): the falls behind the
+goal and their colour match (a still; the bend's motion was not compared).
 
 | original | on screen | ours | size |
 |---|---|---|---|
@@ -235,11 +361,11 @@ arm's shape falls on the ring and town).
 | bg_spa2.c:spa2_cloud_deferred_draw, spa2_clouds_tick | Up to two SPA_CLOUD_STAR_ star-cloud layers, texture drifting (+-0.0017/frame), each drawn twice: dim (0.2, 0.2, 0.25), then 15 units up full bright; once in mirror passes | done (the drift through `uv_scroll`, so only on layers marked to scroll) | - |
 | bg_spa2.c:spa2_render_shadow, spa2_envmap_shadow, spa2_draw_objs | The rotating arm's shadow (SPA_CORO_SHADOW_A rendered orthographically from light 0 into 320x224) multiplied onto the colony parts (arms, centre, dome, rings) | done: a `Scene::pictures` orthographic view from light 0 fitted to the box's corners (kept as the stage loads), `SurfaceKind::colony_shadow` (colour x (1 - picture)); 320x224 drawn, not 640x448 copied at half | - |
 | bg_spa2.c:spa2_render_dome_spec, spa2_draw_dome_boxes | Dome highlight: DOME_SPEC models rendered four times a quarter turn apart into 128x128, added onto the DOME_BOX models; stages 254, 311, 314, 318, 320, 321, 324 leave out parts B and C | done (`SurfaceKind::dome_light`). Difference: the shine models are not darkened by the arm's shadow (a made picture can't read another) | - |
-| bg_spa2.c:bg_spa2_disp | Background light group 4 | partial (no light groups) | S |
+| bg_spa2.c:bg_spa2_disp | Background light group 4 | done: group 4 is LIGHT_GROUP_DEF_GMAT, a copy of the default group (light.c s_u_lightGroupSomethings), so the colony is lit by the stage's light and the theme's ambient, as ours is (theme 22 has no background sun). Stage 59 compared with Dolphin at play start: same | - |
 
 ## World 10: Dr. Bad-Boon's base (theme 23, background.c bg_electric_*)
 
-Capture: stage 341 (`--game 2 --stage 341 --fps 60`, frames 330-420: the walls' green goes 84 to 54 and back). Ported 2026-12-08 (`src/view/theme2_base.cpp`).
+Compared with Dolphin at stage 341's play start (2026-12-17): same teal walls and pool light. Capture: stage 341 (`--game 2 --stage 341 --fps 60`, frames 330-420: the walls' green goes 84 to 54 and back). Ported 2026-12-08 (`src/view/theme2_base.cpp`).
 
 | original | on screen | ours | size |
 |---|---|---|---|
@@ -251,7 +377,7 @@ Capture: stage 341 (`--game 2 --stage 341 --fps 60`, frames 330-420: the walls' 
 Ported 2026-12-08 (`src/view/theme2_bonus.cpp`). Checked by --fps 60 movies of stage 205: day to night at
 frames 700-1000 (the sky turns at 13 s, night 15-28 s, stars lit 18-29 s), the fly-in at night with the
 clocks moved on by a throwaway edit, and the glass beside the old magenta-lit vase. Not compared against the
-real game side by side.
+real game side by side, but for stage 205's play start by day against Dolphin (2026-12-17): same.
 
 | original | on screen | ours | size |
 |---|---|---|---|
@@ -268,10 +394,10 @@ real game side by side.
 | background.c:animate_bg_objects (clocks) | Each background object picks one of four clocks by animFlags bits 14-15 (0 and 3: background timer; 1: counts while the stage timer runs, reset otherwise; 2: counts in game submode 0x3B), or the stage timer itself with flag 1<<6 | partial: every object runs on the world tick (`stage2_view.cpp` draw_object) | S |
 | background.c (bg light groups 11+n, bits 28-31 of the object flags), bgLightGroups | Background objects can carry their own light group; themes 17, 23, 26, 34 use light groups 6/7 for stage and background | missing: one stage light and one hand-set background sun | M |
 | background.c:g_draw_bg_model_shadows (from polydisp.c draw_stage_shadows) | Background models cast projected shadows (the park's planes use it) | done for the park (the only world that registers a group) | - |
-| stage_draw.c:g_handle_hardcoded_special_case_stages: g_smth_hardcoded_for_meltingpot (30, 263), g_smth_hardcoded_for_totalitarianism_and_meltingpot (15, 229), g_smth_hardcoded_for_trainworm_and_nintendo (320) | Hand-placed shadows: a dark disc (common model 103) under each anim group with collision spheres (30, 263); a shadow model dropped along the light from 16 spots (15: stage model 6, 229: model 52); a shadow (stage model 79) under every group but the first (320) | missing (we have only 340 and 348) | M |
-| stage_draw.c 340 and 348 special models | Box sides seen from outside; Melting-Pot style shells ordered by eye and ball | done (`draw_special`) | - |
+| stage_draw.c:g_handle_hardcoded_special_case_stages: g_smth_hardcoded_for_meltingpot (30, 263), g_smth_hardcoded_for_totalitarianism_and_meltingpot (15, 229), g_smth_hardcoded_for_trainworm_and_nintendo (320) | Hand-placed shadows: a dark disc (common model 103) under each anim group with collision spheres (30, 263); a shadow model dropped along the light from 16 spots (15: stage model 6, 229: model 52); a shadow (stage model 79) under every group but the first (320) | done (`stage2_by_hand.cpp`, 2026-12-17); 15 compared with Dolphin | - |
+| stage_draw.c 340 and 348 special models | Box sides seen from outside; Melting-Pot style shells ordered by eye and ball | done (`draw_special` for 340; `draw_stage348_shells` sorts 348's two lots by the ball as the original, 2026-12-17; compared with Dolphin) | - |
 | stage_draw.c anim group texture scroll (0xD8); background object scroll (StageFlipbookAnims +0x10) | Scroll in texture units a second | done (`slide`) | - |
-| stage_ev.c animate_stage_fog | Fog keyframes | done (`set_fog`) | - |
+| stage_ev.c animate_stage_fog | Fog keyframes | done (`set_fog`, on the groups' clock since 2026-12-17; no fog stage compared with Dolphin) | - |
 | stage_shadow.c | Goals, wormholes and flag-1 stage models cast texture shadows (one screen; a white circle in split screen); tint 0.75 x (1 - background ambient) | not checked in this audit | - |
 
 ## Stage effects (effect.c and its spawners) during play

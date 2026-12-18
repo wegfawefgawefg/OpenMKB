@@ -24,6 +24,7 @@ constexpr int floor_model = 8, base_model = 3, trophy_model = 7, two_winner_podi
 constexpr int podium_models[5] = {0, 1, 2, 9, 10};
 // game 1's common.gma
 constexpr int common_shadow = 78, common_tags = 84, common_tag_com = 88, common_paper = 0x29;
+constexpr int common_spark1 = 0x1B; // bowl_fireworks_draw's
 constexpr int voices[4] = {0x1B, 0x58, 0x59, 0x1C}; // by rank
 constexpr Colour tag_colours[5] = {{1, 0, 0, 1}, {0, 0.3f, 1, 1}, {1, 0.9f, 0, 1}, {0, 0.8f, 0, 1}, {0, 0.8f, 0.8f, 1}};
 
@@ -266,6 +267,8 @@ void draw_commend1(const CommendView& view, const Monkeys& monkeys, const World&
         }
     }
     draw_commend_papers(view, base, common_model(monkeys, common_paper), part, scene);
+    // Bowling 1's fireworks, of game 1's common spark. decomp: bowl_fireworks_draw
+    draw_commend_fireworks(view.fireworks, common_model(monkeys, common_spark1), part, scene);
     // the message once the visits are over, in the set's letters. decomp: mini_commend_draw_message
     if (!commend_visits_done(commend) || commend.count <= 0) {
         return;

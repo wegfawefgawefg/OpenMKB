@@ -28,7 +28,7 @@ inline constexpr int baseball_ramps = 7;
 inline constexpr int baseball_draws = 8;
 inline constexpr std::uint8_t baseball_computer = max_players; // as a player: the computer
 // World::balls: the pitched ball (the pitcher in it), the batter, the fielders
-inline constexpr int baseball_wheel_turn = 3277; // 18 degrees a step. decomp2: bb_lot_main
+inline constexpr int baseball_wheel_fields = 10;
 inline constexpr int baseball_ball = 0, baseball_batter = 1, baseball_first_fielder = 2;
 
 enum class BaseballPhase : std::uint8_t {
@@ -62,7 +62,12 @@ enum class BaseballCue : std::uint8_t {
     formation,
     runs,     // high byte: how many came in
     game_set, // high byte: the winning side, 2 a draw
+    wheel_press, // A stops the arrow
+    wheel_cheer, // high byte: 1 the wheel is down, 0 it has gone
 };
+
+// the draw's steps. decomp2: bbLotSteps (bb_lot_appear, _spin, _leave, _end), then ours: the fade
+enum class BaseballLot : std::uint8_t { appear = 1, spin, leave, rail, fade };
 
 struct BaseballRules {
     std::uint8_t innings; // 0 to 8 for 9 down to 1. decomp2: opt[5]
@@ -124,9 +129,23 @@ struct Baseball {
     std::int32_t steps;   // of the phase
     std::int32_t rest_steps; // the ball has been still
     float swing_frame;    // the batter's swing motion's frame (stage/bat_swing.hpp) while swinging
-    std::uint16_t wheel_angle;
+    // the draw's wheel. decomp2: BbWheel, BbWheelArrow, BbLot, bbInfo.lotCamera
+    float wheel_y;        // the disc's, arrow's, pictures' and monkey's height from 5 in front of the camera
+    float arrow_speed;    // a step, 0x10000 a turn
+    float arrow_slowing;  // the speed's fall a step once stopped
+    float rail_time;      // the camera's place on its flight over the stadium, 0 to 75
+    std::int16_t arrow_turn;
+    std::uint8_t arrow_frame; // of its turn, 0 to 19
+    std::uint8_t arrow_state; // 0 turning, 1 slowing down, 2 stopped
+    std::array<std::int8_t, baseball_wheel_fields> wheel_fields; // what each field round the disc is, 0 to 9
+    std::uint8_t stop_field;
+    std::uint8_t wheel_draw;  // what the wheel came to; `draw` takes it as the wheel goes
+    BaseballLot lot;
+    std::uint8_t lot_input;   // 1: A stops the arrow, 2: A hides the result
+    std::uint8_t lot_timer;
+    std::uint8_t lot_com_timer;
     std::uint8_t title_out; // the title goes: A was pressed
-    std::uint8_t pad;
+    std::array<std::uint8_t, 3> pad;
     BaseballPhase phase;
     BaseballCall call;
     std::uint8_t inning;  // from 0
@@ -183,6 +202,13 @@ inline constexpr int baseball_title_in = 32, baseball_title_wait = 400;
 int baseball_seat(const World& world, int player);
 // what the pitch came to: the count, the bases, the runs, then it's shown
 void baseball_rule(World& world, BaseballCall call);
+// baseball_lot.cpp: the draw. `stop` the batting side's A, `skip` anyone's
+void start_lot(World& world);
+void step_lot(World& world, GameData& data, bool stop, bool skip);
+// the camera's place and turn, its forward -z: what the wheel hangs in front of. decomp2: bb_camera_lot_main
+Mtx baseball_camera_frame(Vec3 eye, Vec3 at);
+// the picture model (0 to 7, bb_obj.c's pictures) for what a field is
+int baseball_wheel_picture(int field_kind, int inning);
 // baseball_play.cpp: the pitch, the swing, the ball in play, the fielders and the computer
 void start_pitch(World& world);
 void step_pitching(World& world, GameData& data);

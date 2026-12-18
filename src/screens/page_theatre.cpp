@@ -65,7 +65,7 @@ void theatre_page(State& state, Ui& ui) {
         break;
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
 }

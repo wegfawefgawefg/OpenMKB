@@ -11,6 +11,8 @@
 #include <cstdint>
 
 struct World;
+struct GameData;
+struct TennisWalk;
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -23,13 +25,28 @@ inline constexpr int tennis_most_sets = 5;
 inline constexpr std::uint8_t tennis_computer = max_players;
 
 enum class TennisPhase : std::uint8_t {
-    intro,      // PLAY
+    tour,       // the opening walk round the court, the song over it (decomp2: TN_SEQ_INTRO)
+    tour_end,   // A cut it short: to black, in again above the court (decomp2: TN_SEQ_INTRO_END)
+    intro,      // the camera down from above, PLAY (decomp2: TN_SEQ_MATCH_START)
     serve,      // the server walks the baseline, tosses and hits
     rally,
     point_over, // what it came to
     game_over,  // GAME, SET
     change_ends,
     results,
+    leave, // the music stopped, black over 60, then the prize-giving (decomp2: tn_seq_result steps 2-3)
+};
+
+// where the camera is. decomp2: TN_CAMERA_*
+enum class TennisCamera : std::uint8_t {
+    play,     // above the near baseline, after the play
+    above,    // straight down on the court
+    start,    // from above to play's, over 60
+    walk,     // the tour: beside the monkeys walking on
+    net,      // the tour: along the net
+    free,     // the tour: rising from the net view, the sequence moves it
+    to_start, // the tour's end: keyed from where it is to above, over 40
+    still,
 };
 
 // what a point came to, or what is announced. decomp2: TN_SEQ_* and the HUD kinds
@@ -61,6 +78,7 @@ struct TennisRules {
 struct TennisPlayer {
     Vec3 aim;      // where the stick is taking the shot, eased toward it
     Vec3 cpu_goal; // the computer's: where it runs to meet the ball
+    Vec3 goal;     // the tour: where it walks to (decomp2: TnPlayer.goal)
     std::uint8_t in;
     std::uint8_t team;
     std::uint8_t player;    // who plays it, or tennis_computer
@@ -69,11 +87,23 @@ struct TennisPlayer {
     std::uint8_t wait;      // steps the shot has waited
     std::uint8_t cpu_for;   // which stroke the plan is for, strokes + 1
     std::uint8_t swing;     // steps since it swung, 0 none
+    std::uint8_t intro;     // the tour's walk: 0 none, 1-2 a metre from the net, 3 to goal (decomp2: act_intro)
+    std::uint8_t pose;      // a TennisPose
+    std::uint8_t pad[2];
 };
+
+// how the tour poses a monkey. decomp2: TN_ACT_INTRO_WALK (0x1A), TN_ACT_INTRO_STAND
+enum TennisPose : std::uint8_t { pose_play, pose_walk_on, pose_stand };
 
 struct Tennis {
     Vec3 ball_dir;          // across the court, unit
-    Vec3 eye, look_at;
+    Vec3 eye, look_at, up;
+    Vec3 from_eye, from_look_at, from_up; // to_start's first keys (decomp2: tn_camera_set_move)
+    float fov, from_fov;    // the camera's, degrees up the screen
+    float walk_x;           // the walk camera's eye, behind the target (decomp2: walkX)
+    float walk_time;        // along the walk-on path, 120 to 710 (decomp2: unk224)
+    std::int32_t timer;     // the sequence's, carried on into the next (decomp2: match.timer)
+    std::int32_t camera_timer;
     float ball_speed;       // along ball_dir, a step
     float ball_vy;
     float drag, gravity;
@@ -81,6 +111,13 @@ struct Tennis {
     std::int32_t steps;     // of the phase
     TennisPhase phase;
     TennisCall call;
+    TennisCamera camera;
+    std::uint8_t seq_step;  // decomp2: match.step
+    std::uint8_t walk_side; // the walk camera's: 0 the near end's monkeys, 1 the far end's
+    std::uint8_t fades;     // counts the screen fades started (main.cpp starts each)
+    std::uint8_t fade_out;  // the last one was out (A can't cut the tour short)
+    std::uint8_t fade_steps;
+    std::uint8_t pad2[2];
     std::uint8_t bounces;   // since the last hit
     std::uint8_t strokes;   // this point, the serve not counted
     std::uint8_t hitter;    // the court player who hit it last
@@ -117,7 +154,7 @@ struct Tennis {
 
 // tennis.cpp: the match, the score, who serves
 void start_tennis(World& world);
-void step_tennis(World& world);
+void step_tennis(World& world, GameData& data);
 bool tennis_is_sound(const World& world);
 int tennis_games_a_set(const World& world);
 int tennis_sets_to_win(const World& world);
@@ -126,6 +163,16 @@ int tennis_end(const Tennis& tennis, int team); // 0 near the camera (+x), 1 far
 void add_tennis_cue(World& world, TennisCue cue, int value);
 // the point is over: `team` won it, with `call` shown
 void tennis_point(World& world, int team, TennisCall call);
+bool tennis_anyone_pressed(const World& world);
+void step_tennis_play_camera(World& world);
+// tennis_tour.cpp: the opening tour, its cameras and the match's start. decomp2: tn_seq.c, tn_camera.c
+void start_tennis_tour(World& world);
+void step_tennis_tour(World& world, const TennisWalk& walk);
+void step_tennis_tour_end(World& world);
+void step_tennis_match_start(World& world);
+// the walking monkeys, after the camera as the original (decomp2: act_intro)
+void step_tennis_intro_players(World& world);
+void step_tennis_camera(World& world);
 // tennis_play.cpp: running, serving, strokes, the ball, the computer
 void place_for_point(World& world);
 void step_serve(World& world);

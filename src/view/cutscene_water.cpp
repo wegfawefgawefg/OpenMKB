@@ -87,9 +87,10 @@ void draw_cutscene_water(const Cutscene& cutscene, const Renderer& renderer, flo
         }
         quad.repeat_u = quad.repeat_v = true; // the noise repeats; the copy is always clamped
         // the rows in texels of our copy: the original's are of its half-size one
-        const float scale = static_cast<float>(renderer.options.render_scale) / 100.0f;
-        const float across = static_cast<float>(renderer.width) * scale * scene.rect[2] / copy_width;
-        const float down = static_cast<float>(renderer.height) * scale * scene.rect[3] / copy_height;
+        int pixels_x = 1, pixels_y = 1; // the picture's 3D pixels
+        scene_pixels(renderer.width, renderer.height, renderer.options.render_scale, pixels_x, pixels_y);
+        const float across = static_cast<float>(pixels_x) * scene.rect[2] / copy_width;
+        const float down = static_cast<float>(pixels_y) * scene.rect[3] / copy_height;
         for (int c = 0; c < 2; ++c) {
             quad.bend_rows[0][c] = fx.bend[0][c] * across;
             quad.bend_rows[1][c] = fx.bend[1][c] * down;

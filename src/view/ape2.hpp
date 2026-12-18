@@ -110,6 +110,9 @@ struct ApeRead {
 bool read_ape_character(ApeCharacter& out, ModelSet& set, const Disc& disc, int chara, int scene, int detail,
                         bool small);
 void upload_ape_character(ApeCharacter& out, const ModelSet& set, Renderer& renderer);
+// of the character's models, the one whose name holds `name` (the whole name first), in model_names; -1 none
+// decomp2: fn_1_10F79C
+int ape_model_named(const ApeCharacter& files, const char* name);
 // decomp2: load_ape (the files and models); detail 0-3 (h m l l), `small` the "s" models
 void load_ape_character(ApeCharacter& out, const Disc& disc, Renderer& renderer, int chara,
                         int scene, int detail, bool small);

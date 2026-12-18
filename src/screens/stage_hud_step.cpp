@@ -263,6 +263,7 @@ static void read_world(StageHud& hud, const World& world, int player) {
     }
     if (moment == HudMoment::name_entry2 && player >= 0 && player < max_players) {
         hud.names2.mine = world.names2.players[player];
+        hud.names2.player_slot = player;
         hud.names2.loaded_steps = world.names2.loaded ? world.names2.steps : 0;
         hud.names2.points_phase = world.names2.points;
         hud.names2.points_timer = world.names2.points_timer;
@@ -317,6 +318,12 @@ void step_stage_hud(StageHud& hud, const World& world, int player) {
                fall_out_length(world) >= fall_replay_steps - 30 && world.end_steps >= 30) {
         hud.replay_steps = world.end_steps - 30;
         hud.replay_leave = 180;
+    }
+
+    // the fuse's spark burns while the clock goes down
+    hud.clock_full = std::max(floor_clock(world.run), hud.clock);
+    if (!hud.game2) {
+        step_bomb_spark(hud.spark, fuse_left(hud.clock, hud.clock_full), hud.clock < hud.last_clock);
     }
 
     // time out

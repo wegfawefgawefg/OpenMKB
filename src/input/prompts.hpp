@@ -32,6 +32,7 @@ enum class Action : std::uint8_t {
     spin_left,  // L
     spin_right, // R
     look,       // the C stick, a pad's right stick, the mouse: turns a camera
+    watch,      // Y: Story's board plays its world's scene
 };
 
 // what shows an action on one device
@@ -73,6 +74,8 @@ void prompt_devices_read(PromptDevices& prompts, const InputDevices& devices, co
 // the SDL button a binding reads on this kind of pad: "Nintendo layout" swaps the face buttons so
 // that A is the right one, as printed
 int pad_button_for(const Settings& settings, PadKind kind, BoundButton bound);
+// the same for the free camera's
+int pad_free_button_for(const Settings& settings, PadKind kind, FreeBind bound);
 // what a pressed button is stored as, so that pad_button_for gives it back
 int pad_button_to_store(const Settings& settings, PadKind kind, int button);
 

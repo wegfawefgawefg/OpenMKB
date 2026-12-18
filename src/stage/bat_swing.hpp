@@ -41,9 +41,12 @@ struct BatData {
     bool read = false;
     bool ok = false;
     std::array<std::array<BatSide, 2>, 4> sides; // AiAi, MeeMee, Baby, GonGon
+    BatAnim lot_eye, lot_target; // the draw's camera flight. decomp2: bbLotEye, bbLotTarget
 };
 
 // read when first asked for
 const BatData& bat_data(GameData& data);
+// x, y and z at a time. decomp2: bb_anim_get
+Vec3 bat_anim_value(const BatAnim& anim, float time);
 // the bat's place on bone 2 at a frame of a batter motion. decomp2: bb_bat_animate
 Mtx bat_in_hand(const BatSide& side, int motion, float frame);

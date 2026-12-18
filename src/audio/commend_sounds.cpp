@@ -20,9 +20,20 @@ void play_commend_sounds(Audio& audio, const World& world, std::span<const std::
             args.monkey = voice[1];
             audio_play(audio, sound1(voice[0]), args);
         }
+        for (const FireworkSound& sound : fireworks) {
+            SoundArgs args;
+            args.volume = sound.volume;
+            args.pan = sound.pan;
+            args.pitch = sound.pitch;
+            audio_play(audio, sound1(sound.id), args);
+        }
         return;
     }
-    audio_music(audio, Game::two, commend_song, 0.5f);
+    // decomp2: mini_commend_init plays hyosho (play_track_and_fade_out_other_tracks(0x31, 30, 100)); Soccer's
+    // lineup (fn_1_E4DFC) plays none, so the match's song goes on
+    if (world.screen != Screen::soccer) {
+        audio_music(audio, Game::two, commend_song, 0.5f);
+    }
     for (int i = 0; i < world.cue_count; ++i) {
         if (world.cues[i].kind == CueKind::commend) {
             const int value = world.cues[i].value;

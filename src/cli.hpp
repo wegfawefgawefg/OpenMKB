@@ -1,5 +1,7 @@
 #pragma once
 // The command line.
+#include "capture_moments.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -36,6 +38,7 @@ struct Options {
     bool dogfight = false; // --dogfight: straight into Monkey Dogfight (--fighters N too)
     bool turns = false;  // --turns: party games take turns
     int spectate = 0;    // --spectate SEAT: that seat (from 1) watches, a second in
+    std::vector<Moment> moments; // --moment NAME,FRAME (capture_moments.hpp)
     int end_at = 0;      // --end-at FRAME: the party game ends then, won by player 1 (for the prize-giving)
     int kick = 0;        // --kick PLAYER: as the leader, removes that player (from 1) five seconds in
     bool host = false;   // --host yes: open a party by address only
@@ -79,6 +82,31 @@ struct Options {
         float x, y;
     };
     std::vector<MouseMove> mouse_moves; // --mouse-move F,N,DX,DY: from frame F, N frames, DX DY pixels a frame
+    struct Click {
+        int frame;
+        float x, y;
+    };
+    std::vector<Click> clicks; // --click F,X,Y: at frame F a left click at X, Y on the 640x480 screen
+    struct FreePress {
+        int frame;
+        int bind; // a FreeBind, or -1 to leave
+    };
+    // --free-press F,WHAT: at frame F the free camera's open, up, down, fast, reset, hide, hold or leave
+    std::vector<FreePress> free_presses;
+    struct FreeFly {
+        int from, frames;
+        float forward, right, up, turn_side, turn_up;
+    };
+    // --free-fly F,N,FWD,RIGHT,UP,TURN,PITCH: from frame F, N frames, the free camera pushed -1 to 1 (past 1:
+    // fast), turned degrees a frame (left and up positive)
+    std::vector<FreeFly> free_flies;
+    struct Place {
+        int frame = 0;
+        float x, y, z, yaw, speed;
+    };
+    // --place F,X,Y,Z,YAW,SPEED: at frame F, player 1's ball put at X Y Z, heading YAW degrees (0 along -z, left
+    // positive), rolling SPEED units a step that way, the camera behind it (captures)
+    Place place;
 };
 
 bool parse_cli(int argc, char** argv, Options& options);

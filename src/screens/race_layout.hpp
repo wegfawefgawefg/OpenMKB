@@ -40,4 +40,6 @@ std::string racer_name(const World& world, int racer);
 
 // game 2's HUD in one view, and its results over the whole window. decomp2: race2_create_hud
 void draw_race_hud2(Hud& hud, const World& world, int player);
+// game 2's RETIRE under a view whose racer ran out of time
+void draw_retire2(Hud& hud, const Race& race, const Racer& racer, int player);
 void draw_race_results2(Canvas& canvas, const World& world);

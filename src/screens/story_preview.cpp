@@ -128,15 +128,23 @@ void step_story_preview(StoryBoard& board, const World& world, bool ready) {
         break;
     case 5:
         p.state = 6;
-        p.timer = 33;
+        p.timer = 0;
         p.swing += 0.075f * (ball_size * (1 + 0.5f * story_random(board)));
         [[fallthrough]];
     case 6:
-        if (p.timer > 0) {
+        // the dive into the ball waits for the board's 60 steps to run out (stageSel.result 2), under
+        // the white fade
+        if (p.timer == 0) {
+            if (story_leave_steps(world) >= story_pick_steps - story_fade_steps) {
+                p.timer = 33;
+            }
+        } else {
+            p.timer -= 1;
+        }
+        if (p.timer != 0) {
             const auto t = static_cast<float>(p.timer);
             p.zoom_speed += (-p.zoom - p.zoom_speed * t) / (t * t);
             p.zoom += p.zoom_speed;
-            p.timer -= 1;
         } else {
             p.zoom_speed = p.zoom > 0.8f ? p.zoom_speed - 0.00011111111f : p.zoom_speed * 0.96f;
             p.zoom += p.zoom_speed;

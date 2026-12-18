@@ -15,6 +15,7 @@ build() {
     cp "$site/style.css" "$out/"
     cp "$repo_root/scripts/release/icon/openmkb.png" "$out/icon.png"
     [[ -d "$site/shots" ]] && cp -r "$site/shots" "$out/shots"
+    [[ -d "$site/video" ]] && cp -r "$site/video" "$out/video"
     [[ -d "$site/fonts" ]] && cp -r "$site/fonts" "$out/fonts"
     sed -e "s|{{NAME}}|$NAME|g" -e "s|{{DOWNLOADS}}|$DOWNLOADS|g" -e "s|{{SOURCE}}|$SOURCE|g" \
         "$site/index.html" > "$out/index.html"

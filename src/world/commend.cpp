@@ -300,11 +300,17 @@ bool step_commend(World& world) {
     const bool pressed = leader_pressed(world);
     const bool away = leader_away(world);
     const int visits = commend_visits(commend) * commend_visit_steps;
+    // the games' own steps run before the camera's: they see its timer from the step before
+    const bool done = commend_visits_done(commend) || (commend.flags & commend_any_time);
+    const bool alone = (commend.flags & commend_goes_alone) && commend.camera > 1800;
     commend.camera += 1;
-    // decomp2: camera_func_71: A skips the visits (game 1's camera has no skip)
-    if (pressed && !(commend.flags & commend_game_one) && commend.camera > 8 && commend.camera < visits) {
+    // decomp2: camera_func_71: A skips the visits; game 1's camera has no skip, but its Bowling's own camera
+    // does, past 10 (decomp: bowl_camera_results)
+    const bool bowling_one = (commend.flags & commend_game_one) && world.screen == Screen::bowling;
+    const bool skips = !(commend.flags & commend_game_one) || bowling_one;
+    if (pressed && skips && commend.camera > (bowling_one ? 10 : 8) && commend.camera < visits) {
         commend.camera = visits;
-    } else if ((pressed || away) && commend.out == 0 && commend.wait <= 0 && commend_visits_done(commend)) {
+    } else if ((pressed || away || alone) && commend.out == 0 && commend.wait <= 0 && done) {
         commend.out = commend.fade_out;
         if (commend.go_sound != 0) {
             add_cue(world, CueKind::commend, world.leader, commend.go_sound, {});

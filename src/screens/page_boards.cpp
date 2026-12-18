@@ -1,6 +1,6 @@
 // The Leaderboards page: pick a stage, a course or a party game, see the world's best on it from the
 // scoreboards' service, and watch any of them, or your own best and last, in the game itself.
-#include "sim_hash.hpp"
+#include "world/physics_epoch.hpp"
 #include "state.hpp"
 #include "world/course.hpp"
 
@@ -138,7 +138,7 @@ void ask_board(Replays& replays, const std::string& board, bool week) {
         return; // a capture, not told where the boards are: never the real service
     }
     pick.busy = true;
-    pick.pending = std::async(std::launch::async, boards_get, board, std::string(sim_hash), week, replays.key);
+    pick.pending = std::async(std::launch::async, boards_get, board, physics_epoch, week, replays.key);
 }
 
 void fetch_replay(BoardPick& pick, const RankRow& row) {
@@ -165,8 +165,6 @@ void take_board_answers(State& state) {
         std::string why;
         if (bytes.empty() || !read_replay(bytes.data(), bytes.size(), replay, why)) {
             show_message(state, "The replay didn't come through");
-        } else if (replay.sim != sim_hash) {
-            show_message(state, "That run was played on another build");
         } else {
             watch_replay(state, replay, pick.replay_who);
         }
@@ -264,7 +262,7 @@ void boards_page(State& state, Ui& ui) {
         draw_rank(ui, shown.own, kind);
     }
     if (ui_back(ui)) {
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
 }

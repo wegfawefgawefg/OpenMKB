@@ -226,12 +226,13 @@ void draw_words_fit(Canvas& canvas, const std::string& text, float x, float y, A
 }
 
 // decomp: option_draw_window
-void draw_wood(Canvas& canvas, float x, float y, float width, float height, float alpha) {
+void draw_wood(Canvas& canvas, float x, float y, float width, float height, float alpha, Colour add) {
     static constexpr float edge = 14, wood_width = 416, wood_height = 208;
     Look look;
     look.x = x;
     look.y = y;
     look.colour.a = alpha;
+    look.add = add;
     const float from_x[4] = {0, edge, wood_width - edge, wood_width};
     const float from_y[4] = {0, edge, wood_height - edge, wood_height};
     const float to_x[4] = {0, edge, width - edge, width};
@@ -373,7 +374,7 @@ void ui_begin(Ui& ui, const char* title, int visible, float width, float middle)
 
     // the plank and the wood
     const int shown = list.rows > 0 ? std::min(list.rows, visible) : visible;
-    const float height = static_cast<float>(shown) * row_height + 48;
+    const float height = static_cast<float>(shown) * row_height + 48 + ui.note;
     const float top = ui.top;
     ui.visible = visible;
     ui.width = width;
@@ -400,13 +401,29 @@ void ui_begin(Ui& ui, const char* title, int visible, float width, float middle)
         draw_bitmap(ui.canvas, bmp_how_cont_arrow, arrow);
     }
     if (list.first + visible < list.rows) {
-        arrow.y = top + height - 13;
+        arrow.y = top + height - ui.note - 13;
         arrow.flip_y = true;
         draw_bitmap(ui.canvas, bmp_how_cont_arrow, arrow);
     }
 }
 
+void ui_note(Ui& ui, const std::string& text) {
+    ui.canvas.squash_x = 1;
+    ui.canvas.fade = ui.leaving < 0 ? 1 : std::max(0.0f, 1 - ui.leaving / 12); // going out with the rows
+    if (ui.note <= 0 || text.empty()) {
+        return;
+    }
+    const int shown = ui.list.rows > 0 ? std::min(ui.list.rows, ui.visible) : ui.visible;
+    // under the "more below" arrow, 11 under the rows
+    const float y = ui.y + static_cast<float>(shown) * row_height + 16 + ui.note / 2;
+    draw_fill(ui.canvas, ui.x + 16, y - ui.note / 2 + 2, ui.width - 32, ui.note - 4, rgb(0, 0, 0, 0.25f));
+    draw_words_fit(ui.canvas, text, ui.x + ui.width / 2, y, Align::centre, rgb(255, 255, 255, 0.9f), 0.7f,
+                   ui.width - 48);
+}
+
 void ui_end(Ui& ui) {
+    ui.canvas.squash_x = 1;
+    ui.canvas.fade = 1;
     scroll_list(ui);
     // on the keys the menus take Return and Esc, whatever the keys for play are
     const bool keys = ui.canvas.prompts && ui.canvas.prompts->seats[static_cast<std::size_t>(ui.canvas.seat & 3)] ==
@@ -418,7 +435,9 @@ void ui_end(Ui& ui) {
     // the footer stays put while a page slides in
     const float shift = ui.canvas.shift_x;
     ui.canvas.shift_x = 0;
-    if (ui.tabs) {
+    if (!ui.footer.empty()) {
+        draw_footer(ui.canvas, ui.footer);
+    } else if (ui.tabs) {
         draw_footer(ui.canvas, keys ? tabs_on_keys : "{spin_left}{spin_right} Tabs    {accept} Choose    {back} Back");
     } else {
         draw_footer(ui.canvas, keys ? on_keys : "{accept} Choose    {back} Back");
@@ -441,11 +460,37 @@ struct RowPlace {
 
 // the next row's place, its face, its label
 
+// game 2's look: a row grows across from nothing over 8 steps on a sine, a step after the one above it;
+// what the row draws after this is squashed with it, till the next row or ui_end.
+// decomp2: sprite_menu_basic_tick (userVar 1)
+static void grow_row(Ui& ui, int down, float y) {
+    ui.canvas.squash_x = 1;
+    ui.canvas.fade = ui.leaving < 0 ? 1 : std::max(0.0f, 1 - ui.leaving / 12);
+    if (!ui.canvas.look2 || ui.steps < 0) {
+        return;
+    }
+    const float f = std::clamp(ui.steps - static_cast<float>(down), 0.0f, 8.0f);
+    ui.canvas.squash_x = std::sin(f / 8 * 3.14159265f / 2);
+    ui.canvas.squash_at_x = ui.x + ui.width / 2;
+    ui.canvas.squash_at_y = y;
+}
+
+// game 2's look: the picked row's light, 64 x |sin(counter x 0x180)| added. decomp2: sel_ngc_option.c
+// fn_3_201C8, sel_ngc_rel_3.c sprite_menu_basic_disp
+static Colour lit(const Ui& ui, Colour colour) {
+    if (ui.steps < 0) {
+        return colour;
+    }
+    const float add = 64.0f / 255 * std::abs(std::sin(ui.steps * 0x180 * 3.14159265f / 32768));
+    return {std::min(1.0f, colour.r + add), std::min(1.0f, colour.g + add), std::min(1.0f, colour.b + add), colour.a};
+}
+
 static RowPlace next_row(Ui& ui, const std::string& label, bool usable, float label_width, Icon icon = Icon::none) {
     const int row = ui.row++;
     const int down = row - ui.list.first;
     RowPlace place = {down >= 0 && down < ui.visible, false, false, 0};
     place.y = ui.y + (static_cast<float>(down) + 0.5f) * row_height;
+    grow_row(ui, down, place.y);
     const bool under_mouse = place.seen && ui.list.drag == -1 &&
                              mouse_in(ui.in, ui.x, place.y - row_height / 2, ui.width, row_height);
     ui.in.hover = ui.in.hover || (under_mouse && usable);
@@ -483,7 +528,7 @@ static RowPlace next_row(Ui& ui, const std::string& label, bool usable, float la
     const float shift = 0; // no icons on rows: the originals' menus are words
     (void)icon;
     draw_words_fit(ui.canvas, label, ui.x + 68 + shift, place.y, Align::left_centre,
-                   !usable ? ui_gone : place.picked ? picked : other, 0.9f, label_width - shift);
+                   !usable ? ui_gone : place.picked ? (two ? lit(ui, picked) : picked) : other, 0.9f, label_width - shift);
     return place;
 }
 

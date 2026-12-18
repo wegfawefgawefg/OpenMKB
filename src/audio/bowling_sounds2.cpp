@@ -19,8 +19,8 @@ static void play_result(Audio& audio, BowlingSounds& sounds, const World& world,
                                               0x1C7, 0x1C7, 0x1C7, 0x1C7, 0x1C7, 0x1D0};
     const int strikes = std::min<int>(card.strikes, 12);
     switch (what) {
-    case 0: // fell out: the scream was at the fall
-        play(audio, 0xC);
+    case 0: // fell out: the scream was at the fall; 0xC 30 steps on (bowl_roll_end at bowlTimer 210 of 240)
+        sounds.fall_out_at = world.tick + 30;
         break;
     case 1 + static_cast<int>(RollKind::strike):
         play(audio, card.frame == bowling_frames && card.ball == 3 && strikes == 3 ? 0x1CA : strike_voices[strikes]);

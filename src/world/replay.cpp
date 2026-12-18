@@ -9,7 +9,9 @@
 #include <algorithm>
 #include <cstring>
 
-static constexpr char replay_magic[8] = {'O', 'M', 'K', 'B', 'R', 'P', 'L', 3}; // 3: RunStart carries Practice
+// 3: RunStart carries Practice; 4: the stage hash and physics epoch after the sim hash (3 is still read)
+static constexpr char replay_magic[8] = {'O', 'M', 'K', 'B', 'R', 'P', 'L', 4};
+static constexpr std::uint8_t replay_oldest = 3;
 static constexpr std::size_t sim_hash_bytes = 16;
 
 bool run_command_allowed(CommandKind kind) {
@@ -106,6 +108,12 @@ static void watch_invasion(RunWatch& watch, const World& world) {
     }
 }
 
+// the stage has left play for game 1's ending, a staff roll or a name entry: a run is over there, its
+// time or score made, so none of those is in a run (nor in the stage hash, cmake/stage_files.cmake)
+static bool past_play(const World& world) {
+    return world.end >= StageEnd::ending && world.end <= StageEnd::name_entry2;
+}
+
 static void watch_stage(RunWatch& watch, const World& world) {
     if (watch.stage == 0) {
         watch.stage = world.started_stage;
@@ -126,13 +134,13 @@ static void watch_stage(RunWatch& watch, const World& world) {
         }
     }
     watch.over = world.screen != Screen::stage || world.started_stage != watch.stage ||
-                 world.end == StageEnd::results;
+                 world.end == StageEnd::results || past_play(world);
 }
 
 static void watch_course(RunWatch& watch, const RunStart& start, const World& world) {
     // game 2's course goes from its last goal to its ending
     const bool ending = world.screen == Screen::cutscene && is_ending_cutscene(world.cutscene);
-    const bool done = world.end == StageEnd::results || ending || world.run.course != start.course;
+    const bool done = world.end == StageEnd::results || ending || past_play(world) || world.run.course != start.course;
     watch.floor = std::max(watch.floor, world.run.floor);
     watch.invaded = watch.invaded || world.invasion.phase != InvasionPhase::none;
     if (done) {
@@ -351,6 +359,10 @@ std::vector<std::uint8_t> replay_bytes(const Replay& replay) {
     char sim[sim_hash_bytes] = {};
     std::memcpy(sim, replay.sim.data(), std::min(replay.sim.size(), sim_hash_bytes));
     put(out, sim, sizeof sim);
+    char stage[sim_hash_bytes] = {};
+    std::memcpy(stage, replay.stage.data(), std::min(replay.stage.size(), sim_hash_bytes));
+    put(out, stage, sizeof stage);
+    put(out, &replay.epoch, sizeof replay.epoch);
     put(out, &replay.start, sizeof replay.start);
     put(out, &replay.result, sizeof replay.result);
     const auto count = static_cast<std::uint32_t>(replay.steps.size());
@@ -373,16 +385,29 @@ bool read_replay(const std::uint8_t* bytes, std::size_t size, Replay& replay, st
     const std::uint8_t* end = bytes + size;
     char magic[sizeof replay_magic];
     char sim[sim_hash_bytes + 1] = {};
+    char stage[sim_hash_bytes + 1] = {};
     std::uint32_t count = 0;
     replay = {};
     why = "not a replay";
-    if (!take(at, end, magic, sizeof magic) || std::memcmp(magic, replay_magic, sizeof magic) != 0 ||
-        !take(at, end, &replay.wire, sizeof replay.wire) || !take(at, end, sim, sim_hash_bytes) ||
+    if (!take(at, end, magic, sizeof magic) || std::memcmp(magic, replay_magic, sizeof magic - 1) != 0 ||
+        magic[sizeof magic - 1] < replay_oldest || magic[sizeof magic - 1] > replay_magic[sizeof magic - 1]) {
+        return false;
+    }
+    replay.format = static_cast<std::uint8_t>(magic[sizeof magic - 1]);
+    if (!take(at, end, &replay.wire, sizeof replay.wire) || !take(at, end, sim, sim_hash_bytes) ||
+        (replay.format >= 4 && (!take(at, end, stage, sim_hash_bytes) ||
+                                !take(at, end, &replay.epoch, sizeof replay.epoch))) ||
         !take(at, end, &replay.start, sizeof replay.start) || !take(at, end, &replay.result, sizeof replay.result) ||
         !take(at, end, &count, sizeof count)) {
         return false;
     }
     replay.sim = sim;
+    replay.stage = stage;
+    if (replay.format < 4) {
+        // from before epochs, so the first; its stage play as this build knows it
+        replay.stage = old_build_stage(replay.sim);
+        replay.epoch = 1;
+    }
     if (count > static_cast<std::uint32_t>(replay_most_steps)) {
         why = "longer than a replay can be";
         return false;

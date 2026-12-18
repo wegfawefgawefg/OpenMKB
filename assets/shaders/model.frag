@@ -325,6 +325,25 @@ vec4 add_surface(vec4 colour, vec3 normal, uint kind, Surface surface, vec2 scre
         colour.a = clamp(0.5 * (colour.a + ripple), 0.0, 1.0);
         break;
     }
+    case 29u: { // through a wormhole. decomp2: fn_1_E1160, fn_1_E15CC, fn_1_E17BC
+        vec4 clip = scenes[draws[shape.draw].scene].projection * vec4(in_position, 1.0);
+        vec2 ndc = clip.xy / clip.w;
+        vec2 at = vec2(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
+        bool rippled = surface.layers[1].x > 0.5;
+        float ripple = rippled ? texture(surface1, at).r * 255.0 : 0.0;
+        // GX's indirect (1/24, 1/12, 0; 1/12, 1/24, 0) of an I8: 1/8 of it across and down, in texels
+        // of a view 128 across the screen
+        vec2 seen = ndc + vec2(2.0, -2.0) * (0.125 * ripple / 128.0);
+        vec4 rect = surface.layers[0];
+        vec2 uv = vec2((seen.x - rect.x) / (rect.z - rect.x), (rect.w - seen.y) / (rect.w - rect.y));
+        colour = vec4(vec3(127.0, 143.0, 239.0) / 255.0 * texture(surface0, uv).rgb, 1.0);
+        if (rippled) {
+            vec2 shine = 0.5 + 1.5 * (at - 0.5) + vec2(-0.5, 0.5) * ripple / vec2(textureSize(surface2, 0));
+            colour.rgb = clamp(colour.rgb + texture(surface2, shine).rgb * clamp(2.0 * ripple / 255.0, 0.0, 1.0),
+                               0.0, 1.0);
+        }
+        break;
+    }
     case 24u: { // refracting glass. decomp2: polydisp.c fn_1_8B44, fn_1_911C
         // the normal map's green and blue less 128 bend the copy: GX's indirect matrix (0, 0, -0.3;
         // 0, 0.025, 0) in texels of a half-size copy of a 640x480 screen
@@ -352,6 +371,40 @@ vec4 add_surface(vec4 colour, vec3 normal, uint kind, Surface surface, vec2 scre
     case 28u: { // the ball's outside, multiplied by its highlight. decomp2: ball_tev_add_highlight
         mat3 rows = look_rows(vec3(0.0, 1.0, 0.0), ball_way(draws[shape.draw], surface));
         colour.rgb *= texture(surface0, vec2(0.5 + 0.45 * dot(rows[0], normal), 0.5 - 0.45 * dot(rows[1], normal))).rgb;
+        break;
+    }
+    case 30u: { // game 2's flat mirror. decomp2: flat_mirror_tev_callback
+        vec4 clip = scenes[draws[shape.draw].scene].projection * vec4(in_position, 1.0);
+        vec2 uv = vec2(0.5 + 0.5 * clip.x / clip.w, 0.5 - 0.5 * clip.y / clip.w);
+        if (shape.layer_count == 0u) { // CPREV + TEXC
+            colour.rgb += texture(surface0, uv).rgb;
+            break;
+        }
+        // TEXC alone, bent through GX_ITF_8 and GX_ITB_STU by the matrix (1/6, 1/6, 0; 1/6, 1/6, 0)
+        vec4 bump = texel(0u, in_uv[0]);
+        float bend = ((bump.a + bump.b) * 255.0 - 256.0) / 6.0;
+        colour.rgb = texture(surface0, uv + vec2(bend) / vec2(640.0, 448.0)).rgb;
+        break;
+    }
+    case 31u: { // game 2's wavy mirror. decomp2: make_wavy_mirror_bump_texture, draw_wavy_mirror_surface
+        // the bend: picture 0 at the normal without its y, turned by the view (GX_TG_NRM, PTTEXMTX0)
+        vec3 own = normalize(in_own_normal);
+        own.y = 0.0;
+        vec3 n = vec3(dot(surface.place[0].xyz, own), dot(surface.place[1].xyz, own),
+                      dot(surface.bend_place[0].xyz, own));
+        vec4 bump = texture(surface0, (vec2(0.5) + n.xy) / (1.0 + n.z));
+        // copied GX_CTF_GB8, read as IA8: s from green, t and u from blue; the indirect matrix
+        // (0, 1.6, 0; 1.2, 0, 0) in texels of the 640x224 copy, drawn flipped across
+        vec2 texels = vec2(-1.6 * (bump.b * 255.0 - 128.0), 1.2 * (bump.g * 255.0 - 128.0));
+        colour = vec4(texture(reflections, gl_FragCoord.xy / screen + texels / vec2(640.0, 224.0)).rgb, bend);
+        break;
+    }
+    case 33u: { // Monkey Boat's mirror: the indirect matrix (0, 0.2, 0; 0, 0, 0.2), no bias, texels of
+        // the 640x224 copy, drawn flipped across. decomp2: draw_wavy_mirror_surface
+        vec3 at = texture(surface0, in_uv[0] + vec2(0.0, surface.layers[0].x)).abg * 255.0;
+        vec2 texels = vec2(-0.2 * at.y, 0.2 * at.z);
+        colour = vec4(texture(reflections, gl_FragCoord.xy / screen + texels / vec2(640.0, 224.0)).rgb,
+                      surface.layers[0].y);
         break;
     }
     case 6u: // wave mirror
@@ -487,6 +540,17 @@ void main() {
             vec3 bend = texture(surface0, own + vec2(rows[0].w, rows[1].w)).abg * 255.0;
             uvs[i] += vec2(dot(rows[0].xyz, bend), dot(rows[1].xyz, bend)) / picture_size(i);
         }
+    }
+
+    if (shape.surface == 32u) { // Monkey Boat's water. decomp2: fn_14_14334, fn_14_14644
+        Surface water = scenes[draw.scene].surfaces[draw.surface];
+        vec2 bend = vec2(0.0);
+        if (water.layers[1].w < 0.5) {
+            vec3 at = texture(surface0, 4.0 * in_uv[0] + water.layers[1].xy).abg * 255.0;
+            bend = vec2(0.03 * at.y, 0.03 * at.z);
+        }
+        uvs[0] = in_uv[0] + water.layers[0].xy + bend / picture_size(0u);
+        uvs[1] = in_uv[0] + water.layers[0].zw + bend / picture_size(1u);
     }
 
     for (uint i = 0u; i < shape.layer_count; ++i) {

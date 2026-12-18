@@ -50,8 +50,9 @@ static void add_surfaces(const Scene& scene, GpuScene& out) {
         GpuSurface& gpu = out.surfaces[i];
         const bool own_uv = surface.kind == SurfaceKind::warp || surface.kind == SurfaceKind::ripple ||
                             surface.kind == SurfaceKind::two_bends || surface.kind == SurfaceKind::whale_pattern ||
-                            surface.kind == SurfaceKind::whale_water ||
-                            surface.kind == SurfaceKind::paradise_water;
+                            surface.kind == SurfaceKind::whale_water || surface.kind == SurfaceKind::wavy_mirror ||
+                            surface.kind == SurfaceKind::paradise_water || surface.kind == SurfaceKind::boat_water ||
+                            surface.kind == SurfaceKind::boat_mirror;
         const Mtx place = own_uv ? surface.place : multiply(surface.place, to_world);
         const Mtx bend = own_uv ? surface.bend_place : multiply(surface.bend_place, to_world);
         for (int row = 0; row < 2; ++row) {
@@ -238,10 +239,11 @@ static bool in_view(const GpuScene& scene, const ModelDraw& draw, const GpuModel
 static constexpr std::uint32_t vertices_per_quad = 6;
 
 // a scene's quads through its projection: two triangles each
-static void add_quads(const Scene& scene, const GpuScene& gpu, int scene_index, std::vector<QuadVertex>& out) {
+static void add_quads(std::span<const Quad> quads, const GpuScene& gpu, int scene_index,
+                      std::vector<QuadVertex>& out) {
     const float* p = gpu.projection;
     const int corners[vertices_per_quad] = {0, 1, 2, 0, 2, 3};
-    for (const Quad& quad : scene.quads) {
+    for (const Quad& quad : quads) {
         for (const int corner : corners) {
             QuadVertex& vertex = out.emplace_back();
             const Vec3 at = quad.corners[corner];
@@ -379,7 +381,8 @@ bool vk_prepare_scenes(VulkanState& vk, const Frame& frame, SceneList& list,
         scenes.back().screen[0] = static_cast<float>(target.width);
         scenes.back().screen[1] = static_cast<float>(target.height);
         vk.scene_quads.push_back(static_cast<std::uint32_t>(vk.quad_vertices.size()));
-        add_quads(scene, scenes.back(), static_cast<int>(scenes.size()) - 1, vk.quad_vertices);
+        add_quads(scene.quads, scenes.back(), static_cast<int>(scenes.size()) - 1, vk.quad_vertices);
+        add_quads(scene.depth_masks, scenes.back(), static_cast<int>(scenes.size()) - 1, vk.quad_vertices);
         vk.scene_probes.push_back(static_cast<std::uint32_t>(vk.probe_count));
         if (index >= list.pictures + list.reflections) {
             add_probes(vk, scene, scenes.back(), static_cast<int>(scenes.size()) - 1, width, height);
@@ -532,9 +535,6 @@ static void record_shape(VulkanState& vk, const ShapeDraw& one, ShapeBinds& boun
         textures[i] = layer.texture;
         samplers[i] = {layer.wrap_u, layer.wrap_v, layer.nearest, layer.mips, layer.lod_bias};
     }
-    for (SamplerKey& sampler : samplers) {
-        sampler.nearest = sampler.nearest || vk.options.chunky;
-    }
     if (const Surface* surface = surface_of(one)) {
         for (int i = 0; i < 3; ++i) {
             const TextureId picture = surface->pictures[i];
@@ -574,6 +574,13 @@ static void record_shape(VulkanState& vk, const ShapeDraw& one, ShapeBinds& boun
         }
         if (surface->kind == SurfaceKind::spa) { // decomp2: bubble_draw_spa's, bubble_make_ripple_tex's GX_CLAMP
             samplers[3].u = samplers[3].v = samplers[4].u = samplers[4].v = Wrap::clamp;
+        }
+        if (surface->kind == SurfaceKind::wormhole) { // decomp2: fn_1_E03FC's GX_CLAMP, fn_1_E0B10's GX_MIRROR
+            samplers[3].u = samplers[3].v = Wrap::clamp;
+            samplers[4].u = samplers[4].v = samplers[5].u = samplers[5].v = Wrap::mirror;
+        }
+        if (surface->kind == SurfaceKind::flat_mirror) { // decomp2: rend_efc_flat_mirror_init's GX_CLAMP
+            samplers[3].u = samplers[3].v = Wrap::clamp;
         }
         if (surface->kind == SurfaceKind::whale_water) { // decomp2: whale_make_refl_tex's GX_MIRROR
             samplers[4].u = samplers[4].v = Wrap::mirror;
@@ -644,6 +651,28 @@ static void record_quads(VulkanState& vk, const Scene& scene, std::uint32_t firs
         }
         first = last;
     }
+}
+
+// into the depth alone, after the clear and before its models; they come after its quads
+static void record_depth_masks(VulkanState& vk, const Scene& scene, std::uint32_t first_vertex) {
+    if (scene.depth_masks.empty()) {
+        return;
+    }
+    const SamplerKey key = {Wrap::clamp, Wrap::clamp, false, false, 0};
+    const SamplerKey samplers[pictures_in_set] = {key, key, key, key, key};
+    const TextureId textures[pictures_in_set] = {vk.white, vk.white, vk.white, vk.white, vk.white, vk.white};
+    const VkDescriptorSet set = vk_texture_set(vk, textures, samplers);
+    const VkPipeline pipeline = vk_mask_pipeline(vk);
+    if (!set || !pipeline) {
+        return;
+    }
+    const VkDeviceSize zero = 0;
+    vkCmdBindVertexBuffers(vk.command, 0, 1, &vk.quads.buffer, &zero);
+    vkCmdBindPipeline(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    vkCmdBindDescriptorSets(vk.command, VK_PIPELINE_BIND_POINT_GRAPHICS, vk.pipeline_layout, 1, 1, &set, 0,
+                            nullptr);
+    vkCmdDraw(vk.command, static_cast<std::uint32_t>(scene.depth_masks.size()) * vertices_per_quad, 1,
+              first_vertex + static_cast<std::uint32_t>(scene.quads.size()) * vertices_per_quad, 0);
 }
 
 // each an occlusion query round its square, after everything else the scene draws
@@ -717,6 +746,7 @@ void vk_record_scenes(VulkanState& vk, std::span<const Scene* const> scenes, con
         const VkClearRect clear_rect{area, 0, 1};
         if (own != 2) {
             vkCmdClearAttachments(vk.command, scene.clear ? 2 : 1, clears, 1, &clear_rect);
+            record_depth_masks(vk, scene, vk.scene_quads[first + i]);
         }
 
         // draw its shapes

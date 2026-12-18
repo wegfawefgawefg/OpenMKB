@@ -50,6 +50,10 @@ struct MusicStream {
     float volume = 1;               // the song's own
     float fade = 1, fade_step = 0;
     float least = 0; // crossed out under a jingle, it's still heard at this much (audio_music_over)
+    // the song's own frames: skipped at its start (audio_music_from), one play of it, where its repeat starts
+    std::uint64_t from = 0;
+    std::uint32_t length = 0, loop_at = 0;
+    bool once = false;
 };
 
 // Two streams: the one heard, and the one that takes over once it has faded out. Crossing over (the
@@ -70,6 +74,8 @@ struct MusicState {
     float duck = 1, duck_target = 1, duck_step = 0;
     float under = 0; // crossing over, the song before stays at this much (audio_music_over)
     float under_step = 0; // and goes down to it this much a frame; 0: as the crossing
+    double seek = 0;      // seconds into the song asked for that it starts at (audio_music_from)
+    float meter = 0;      // how loud the music heard is now, 0-1, falling away slowly
 };
 
 // a game's songs by its own numbers
@@ -91,8 +97,13 @@ struct MusicReader {
     MusicFile file;
     MusicFile tail; // the part before, heard for a moment more under the start of the next
     int tail_frames = 0;
+    // one play of it: the opening and what repeats, once; where that repeat starts; or it plays once
+    std::uint32_t length = 0, loop_at = 0;
+    bool once = false;
 };
 
 bool music_open(MusicReader& reader, const Disc& disc, Game game, int track, std::string& error);
 // the next frames, stereo; fewer than asked at the end of a song
 int music_read(MusicReader& reader, const Disc& disc, std::int16_t* out, int frames);
+// unpacks that many frames and throws them away, to start a song part of the way in
+void music_skip(MusicReader& reader, const Disc& disc, std::uint64_t frames);

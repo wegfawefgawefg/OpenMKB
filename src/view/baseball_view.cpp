@@ -4,6 +4,7 @@
 
 #include "formats/model.hpp"
 #include "math/mtx.hpp"
+#include "math/trig.hpp"
 #include "stage/stage.hpp"
 #include "world/step.hpp"
 
@@ -125,4 +126,44 @@ void draw_baseball(BallparkView& view, const Stage* stadium, const World& world,
         scale(place, object.scale);
         add(scene, id, place, Sort::translucent);
     }
+}
+
+// the draw's wheel: the disc, a picture on each of its ten fields and the arrow, each 5 in front of the camera
+// and turned to face the eye. decomp2: bb_wheel_draw (bb_wheel_disc_draw, bb_wheel_pictures_draw,
+// bb_wheel_arrow_draw), bb_obj_set_models
+void draw_baseball_wheel(const BallparkView& view, const World& last, const World& world, float part, Vec3 eye,
+                         Vec3 at, Scene& scene) {
+    static constexpr int disc_model = 15, arrow_model = 2;
+    static constexpr int picture_models[8] = {10, 3, 5, 6, 8, 7, 9, 4};
+    const Baseball& b = world.baseball;
+    if (view.baseball < 0 || world.screen != Screen::baseball || b.phase != BaseballPhase::wheel ||
+        b.lot >= BaseballLot::rail) {
+        return;
+    }
+    const Baseball& a = last.baseball.phase == BaseballPhase::wheel ? last.baseball : b;
+    const float y = a.wheel_y + (b.wheel_y - a.wheel_y) * part;
+    const Vec3 pos = transform_point(baseball_camera_frame(eye, at), {0, y, -5});
+    // decomp2: mathutil_ray_to_euler_xy from the eye
+    const float away_x = eye.x - pos.x, up = pos.y - eye.y, away_z = eye.z - pos.z;
+    Mtx facing = translation(pos);
+    rotate_y(facing, arc_tangent(away_x, away_z));
+    rotate_x(facing, arc_tangent(up, square_root(away_x * away_x + away_z * away_z)));
+    add(scene, view.baseball + disc_model, facing, Sort::translucent);
+    for (int i = 0; i < baseball_wheel_fields; ++i) {
+        Mtx field = facing;
+        rotate_z(field, to_angle(182.04444885253906 * (36.0 * i)));
+        const int picture = baseball_wheel_picture(b.wheel_fields[static_cast<std::size_t>(i)], b.inning);
+        add(scene, view.baseball + picture_models[picture], field, Sort::translucent);
+    }
+    // it turns between steps till it has stopped
+    float turn = static_cast<float>(a.arrow_turn);
+    if (b.arrow_state != 2 && b.lot == BaseballLot::spin && a.lot == BaseballLot::spin) {
+        const int step = static_cast<std::int16_t>(b.arrow_turn - a.arrow_turn);
+        turn += static_cast<float>(step) * part;
+    } else {
+        turn = static_cast<float>(b.arrow_turn);
+    }
+    Mtx arrow = facing;
+    rotate_z(arrow, static_cast<int>(turn));
+    add(scene, view.baseball + arrow_model, arrow, Sort::translucent);
 }

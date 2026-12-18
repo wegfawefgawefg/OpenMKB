@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <vector>
 
 void bowling_put(Canvas& canvas, Bitmap bitmap, float x, float y, float u0, float v0, float u1, float v1,
                  Colour colour, float scale_x, float scale_y) {
@@ -251,8 +252,12 @@ static void draw_card(Canvas& canvas, const World& world, int watched, float x, 
     bowling_put(canvas, bmp_bwl_score_waku, at, row_y, 0.975f, 0.828125f, 1, 1);
 }
 
-// the pins still up. decomp: bowlSprPinBg, bowlSprPins
+// the pins still up; game 2 draws none of it with every pin down. decomp: bowlSprPinBg, bowlSprPins;
+// decomp2: bowl_draw_hud's bowlStandingCount > 0
 static void draw_pins(Canvas& canvas, const Bowler& bowler) {
+    if (canvas.bowl2 && bowler.standing == 0) {
+        return;
+    }
     static constexpr float places[pin_count][2] = {{560, 436}, {549, 418}, {571, 418}, {537, 400},
                                                    {560, 400}, {583, 400}, {526, 382}, {549, 382},
                                                    {571, 382}, {594, 382}};
@@ -311,6 +316,92 @@ static void draw_spin(Canvas& canvas, float spin) {
     look.turn = 90.0f * spin;
     draw_bitmap(canvas, bmp_bwl_curve_arrow, look);
     canvas.anchor = 0;
+}
+
+// game 1's spin dial at the bottom left: the ring's two halves, the bar going round it by the spin (in
+// front of one half or behind it as it passes), the ball's colour and the monkey's face turning with the
+// spin, and the guide arcs pulsing outwards on both sides. decomp: bowl_draw_aim (bowlSprSpin,
+// bowlSprBallColor, bowlSprChara, bowlSprArcL/R; the nearer z drawn later)
+static void draw_spin1(Canvas& canvas, const World& world, int watched, const Bowler& bowler) {
+    struct Piece {
+        float z;
+        Bitmap bitmap;
+        float x, y, u0, u1;
+        Align align;
+        int angle;
+        std::uint32_t flips; // 1 across, 2 upside down
+        float alpha;
+    };
+    std::vector<Piece> pieces;
+    const float flip = bowler.spin;
+    const float x = 71, y = 420;
+    Piece left = {0.13f, bmp_bwl_curve_base, x, y, 0, 0.5f, Align::right_centre, 0, 0, 1};
+    Piece right = {0.13f, bmp_bwl_curve_base, x, y, 0.5f, 1, Align::left_centre, 0, 0, 1};
+    Piece bar = flip >= 0 ? Piece{0.14f, bmp_bwl_curve_arrow, x, y, 0.5f, 1, Align::right_centre, 0, 3, 1}
+                          : Piece{0.14f, bmp_bwl_curve_arrow, x, y, 0.5f, 1, Align::left_centre, 0, 2, 1};
+    Piece bar2 = flip >= 0 ? Piece{0.14f, bmp_bwl_curve_arrow, x, y, 0, 0.5f, Align::left_centre, 0, 3, 1}
+                           : Piece{0.14f, bmp_bwl_curve_arrow, x, y, 0, 0.5f, Align::right_centre, 0, 2, 1};
+    bar.angle = bar2.angle = static_cast<int>(-65536.0f * flip);
+    if (bar.angle < -0x8000) {
+        right.z = 0.15f, bar2.z = 0.14f, left.z = 0.13f, bar.z = 0.12f;
+        pieces.insert(pieces.end(), {right, bar2, left, bar});
+    } else if (bar.angle < 0) {
+        right.z = 0.15f, bar.z = 0.14f, left.z = 0.13f;
+        pieces.insert(pieces.end(), {right, bar, left});
+    } else if (bar.angle == 0) {
+        pieces.insert(pieces.end(), {left, right});
+    } else if (bar.angle < 0x8000) {
+        left.z = 0.15f, bar.z = 0.14f, right.z = 0.13f;
+        pieces.insert(pieces.end(), {left, bar, right});
+    } else {
+        left.z = 0.15f, bar2.z = 0.14f, right.z = 0.13f, bar.z = 0.12f;
+        pieces.insert(pieces.end(), {left, bar2, right, bar});
+    }
+    // the icons turn by the spin each step from the turn's start (the original adds it up each frame;
+    // with the spin set this is the same, while the triggers move it differs a little)
+    static constexpr Bitmap balls[4] = {bmp_bwl_curve_ball_red, bmp_bwl_curve_ball_blue, bmp_bwl_curve_ball_yer,
+                                        bmp_bwl_curve_ball};
+    static constexpr Bitmap faces[4] = {bmp_bwl_curve_icon_aiai, bmp_bwl_curve_icon_meemee,
+                                        bmp_bwl_curve_icon_baby, bmp_bwl_curve_icon_gongon};
+    const Player& who = world.players[static_cast<std::size_t>(watched)];
+    const int icon = static_cast<std::int16_t>(static_cast<int>(-4810.0f * flip * static_cast<float>(bowler.steps)));
+    pieces.push_back({0.11f, balls[who.ball_colour % 4], x, y, 0, 1, Align::centre, icon, 0, 1});
+    pieces.push_back({0.1f, faces[who.monkey % 4], x, y, 0, 1, Align::centre, icon, 0, 1});
+    static constexpr float arc_l[5][3] = {{60, 390, -0x31C7}, {45, 402, -0x18E3}, {39, 420, 0}, {45, 438, 0x18E3},
+                                          {60, 450, 0x31C7}};
+    static constexpr float arc_r[5][3] = {{82, 390, 0x31C7}, {97, 402, 0x18E3}, {103, 420, 0}, {97, 438, -0x18E3},
+                                          {82, 450, -0x31C7}};
+    for (int i = 0; i < 5; ++i) {
+        float t = static_cast<float>(1.0 - 0.032258064f * static_cast<float>(world.tick & 0x1F) + 0.2 * i);
+        if (t > 1.0f) {
+            t -= 1.0f;
+        }
+        const int k = flip <= 0 ? i : 4 - i;
+        const int turn = flip <= 0 ? 0 : 0x8000;
+        pieces.push_back({left.z - 0.005f, bmp_bwl_curve_guide, arc_l[k][0], arc_l[k][1], 0, 1, Align::centre,
+                          static_cast<int>(arc_l[k][2]) + turn, 0, t * t});
+        const int m = flip >= 0 ? i : 4 - i;
+        const int turn_r = flip >= 0 ? 0 : 0x8000;
+        pieces.push_back({right.z - 0.005f, bmp_bwl_curve_guide, arc_r[m][0], arc_r[m][1], 0, 1, Align::centre,
+                          static_cast<int>(arc_r[m][2]) + turn_r, 0, t * t});
+    }
+    std::stable_sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.z > b.z; });
+    for (const Piece& piece : pieces) {
+        const Picture picture = find_picture(canvas, piece.bitmap);
+        if (picture.width == 0) {
+            continue;
+        }
+        const float w = static_cast<float>(picture.width), h = static_cast<float>(picture.height);
+        Look look;
+        look.x = piece.x;
+        look.y = piece.y;
+        look.align = piece.align;
+        look.turn = static_cast<float>(piece.angle) * 360.0f / 65536.0f;
+        look.flip_x = (piece.flips & 1) != 0;
+        look.flip_y = (piece.flips & 2) != 0;
+        look.colour = {1, 1, 1, piece.alpha};
+        draw_bitmap_part(canvas, piece.bitmap, {piece.u0 * w, 0, (piece.u1 - piece.u0) * w, h}, look);
+    }
 }
 
 // a line of help in game 2's dark box: bowlSprFade2 behind, words at 0.8 from the left or right edge
@@ -456,7 +547,8 @@ static void draw_hud(Canvas& canvas, const World& world, int player, float alpha
             draw_balls_left(canvas, bowler);
             canvas.anchor = 0;
         }
-    } else if (bowler.state != BowlerState::replay) {
+    } else if (bowler.state != BowlerState::replay && (canvas.bowl2 || bowler.state != BowlerState::result)) {
+        // game 1's result has no card (decomp: bowl_show_roll_result's bowlFlags, no BOWL_FLAG_CARD)
         // the whole card grows about its own corner, or its middle frames slide over each other
         canvas.zoom_about = Zoom::corners;
         canvas.group_x = canvas.group_y = 16;
@@ -487,7 +579,11 @@ static void draw_hud(Canvas& canvas, const World& world, int player, float alpha
         draw_power(canvas, bowler.power);
     }
     if (bowler.state == BowlerState::run_up || bowler.state == BowlerState::roll) {
-        draw_spin(canvas, bowler.spin);
+        if (canvas.bowl2) {
+            draw_spin(canvas, bowler.spin);
+        } else {
+            draw_spin1(canvas, world, watched, bowler);
+        }
     }
     if (watched == player) {
         draw_help(canvas, world, bowler);

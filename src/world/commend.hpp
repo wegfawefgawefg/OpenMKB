@@ -21,7 +21,8 @@ enum CommendFlag : std::uint16_t {
     commend_up = 1,
     commend_all_first = 2,
     commend_all_last = 4,
-    commend_extra = 8,      // a fifth ape in slot 4, with the winner's tag (fn_1_E4DFC)
+    commend_extra = 8,
+    commend_goes_alone = 0x10, // goes on by itself 1800 steps in, once the visits are over (game 1 Target's pilot_commend)      // a fifth ape in slot 4, with the winner's tag (fn_1_E4DFC)
     commend_one = 0x20,
     commend_no_paper = 0x40,
     commend_less_paper = 0x80,
@@ -32,6 +33,7 @@ enum CommendFlag : std::uint16_t {
     commend_lone = 0x1000,  // a winner's own podium
     commend_wait_after = 0x2000, // the wait for A runs only once the visits are over (Tennis's commendTime)
     commend_game_one = 0x4000,   // game 1's: its own podiums, apes, letters and sounds; A never skips the visits
+    commend_any_time = 0x8000,   // A goes on after the wait, the visits over or not (Billiards' bil_wait_a)
 };
 
 // on a CueKind::commend's sound: from Tennis's or Baseball's own bank, not game 2's main one

@@ -4,6 +4,7 @@
 
 #include "math/trig.hpp"
 #include "stage/game_data.hpp"
+#include "world/name_entry2.hpp"
 #include "world/step.hpp"
 #include "world/world.hpp"
 
@@ -38,6 +39,18 @@ static void leave_shot(World& world) {
     world.shot = {};
     open_menu(world, MenuPage::shot, 0);
     go_to_menu(world);
+}
+
+// decomp2: sh_state_commend's end and its rank out, sh_state_ranking: alone, the course's top five on stage
+// 200 (a name typed if the score got in); with more, the menus
+static void rank_or_leave(World& world) {
+    const int type = party_ranking_type(world);
+    if (type == 0) {
+        leave_shot(world);
+        return;
+    }
+    start_party_ranking(world, type);
+    world.shot = {};
 }
 
 // a lone gunner's score: its machine answers where it ranks in its records
@@ -309,7 +322,7 @@ void step_shot(World& world, GameData& data) {
     case ShotPhase::result2:
         if (commend_shown(world)) {
             if (step_commend(world)) {
-                leave_shot(world);
+                rank_or_leave(world);
             }
             return;
         }
@@ -322,7 +335,7 @@ void step_shot(World& world, GameData& data) {
             return;
         }
         if (shot.phase_steps == 0 && !start_shot_commend(world)) {
-            leave_shot(world);
+            rank_or_leave(world);
         }
         return;
     }

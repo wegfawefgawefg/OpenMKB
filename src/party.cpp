@@ -156,6 +156,7 @@ static void share_reached(State& state) {
 
 void keep_players(State& state) {
     share_reached(state);
+    keep_story(state);
     if (state.session.role == SessionRole::client && !state.session.joined) {
         return;
     }

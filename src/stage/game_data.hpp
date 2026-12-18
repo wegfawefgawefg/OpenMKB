@@ -5,6 +5,9 @@
 #include "stage/bat_swing.hpp"
 #include "stage/shot_data.hpp"
 #include "stage/soccer_data.hpp"
+// stage-hash: off
+#include "stage/tennis_walk.hpp"
+// stage-hash: on
 #include "stage/ending_data.hpp"
 #include "stage/stage.hpp"
 #include "world/world.hpp"
@@ -23,6 +26,9 @@ struct GameData {
     ShotData shot;                // Monkey Shot's waves, read when first asked for
     BatData bat;                  // Monkey Baseball's bat, read when first asked for
     SoccerMotions soccer;         // Monkey Soccer's motion lengths, read when first asked for
+    // stage-hash: off
+    TennisWalk tennis_walk;       // Monkey Tennis's walk-on path, read when first asked for
+    // stage-hash: on
     EndingMotions ending;         // game 1's ending's motions, read when first asked for
 };
 

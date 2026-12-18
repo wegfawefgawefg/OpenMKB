@@ -3,6 +3,7 @@
 // corners (game 2's in stage_hud2.cpp), and the banners (banners.hpp) over them.
 #include "view/minimap.hpp"
 #include "screens/banners.hpp"
+#include "screens/bomb_fuse.hpp"
 #include "screens/extra_intro.hpp"
 #include "screens/name_entry_screen.hpp"
 #include "screens/staff_roll2_screen.hpp"
@@ -89,6 +90,8 @@ struct StageHud {
     float face_angle = 0; // 0x10000 is a full turn
     float last_face_angle = 0, last_ball_turn = 0; // a step before: what turns is drawn on from them
     int last_clock = 0;
+    int clock_full = 0; // the floor's time, all of it
+    BombSpark spark;
 
     // game 2's
     bool game2 = false;

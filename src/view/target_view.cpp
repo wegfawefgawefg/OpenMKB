@@ -252,6 +252,7 @@ static void draw_shadow(const TargetView& view, const World& world, const Stage&
 // decomp: item_pilot_draw
 // m_tar2.gma's
 enum Model2 : int {
+    wind_arrow2 = 0x9C,
     bunch_ring2 = 74,
     bunch2 = 128, // and two further off
     grip2 = 165,
@@ -396,20 +397,23 @@ static void draw_guide(const TargetView& view, const World& world, Scene& scene)
     }
 }
 
-// decomp: pilot_draw_wind_arrow
-static void draw_wind_arrow(const TargetView& view, Vec3 wind, float aspect, Scene& scene) {
-    if (dot(wind, wind) < 0.001f) {
+// decomp: pilot_draw_wind_arrow; game 2's is m_tar2.gma's 0x9C, a little further in, its place
+// stretched with the screen. decomp2: pilot2_draw_wind_arrow
+static void draw_wind_arrow(const TargetView& view, Vec3 wind, float aspect, bool two, Scene& scene) {
+    // game 2 shows a lighter wind: 1e-05 against game 1's 0.001
+    if (dot(wind, wind) < (two ? 1e-05f : 0.001f) || (two && view.first2 < 0)) {
         return;
     }
     const float depth = 0.15f;
     const float unit = depth * std::tan(scene.fov_y * 3.14159265f / 360) / 240;
     const float half_width = std::max(240 * aspect, 320.0f);
-    const Vec3 spot = {(48 - half_width) * unit, (240 - 164) * unit, -depth};
+    const Vec3 spot = two ? Vec3{(60.0f / 320 - 1) * 240 * aspect * unit, (240 - 192) * unit, -depth}
+                          : Vec3{(48 - half_width) * unit, (240 - 164) * unit, -depth};
     Mtx place = translation(inverse_point(scene.camera, spot));
     rotate_y(place, arc_tangent(wind.x, wind.z));
     const float size = unit * 22.2f;
     scale(place, {size, size, size});
-    add_model(scene, view.first + wind_arrow, place, Sort::translucent, 1);
+    add_model(scene, two ? view.first2 + wind_arrow2 : view.first + wind_arrow, place, Sort::translucent, 1);
     scene.models.back().fog = false;
 }
 
@@ -578,9 +582,11 @@ void draw_target(const TargetView& view, const StageView& place, const Stage& st
     if (target.prize == TargetPrize::guide && target.phase != TargetPhase::wheel) {
         draw_guide(view, world, scene);
     }
-    const bool flying = target.phase >= TargetPhase::ready && target.phase <= TargetPhase::play;
+    // game 2's from the round's banner on. decomp2: pilot2_draw_wind_arrow's states
+    const TargetPhase from = target.game == Game::two ? TargetPhase::start : TargetPhase::ready;
+    const bool flying = target.phase >= from && target.phase <= TargetPhase::play;
     if (flying && !is_down(target.fliers[player])) {
-        draw_wind_arrow(view, target.wind, aspect, scene);
+        draw_wind_arrow(view, target.wind, aspect, target.game == Game::two, scene);
     }
     // under water
     if (inverse_point(scene.camera, {0, 0, 0}).y < 0) {

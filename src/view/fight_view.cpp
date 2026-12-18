@@ -76,6 +76,12 @@ void load_fight_view(FightView& view, SetsAhead& ahead, const Disc& disc, const 
         piece_centres[i] = set.models[static_cast<std::size_t>(pieces[i])].centre;
     }
     view.first = renderer_upload_models(renderer, set);
+    if (view.first >= 0 && set.models.size() > 0x3F) { // decomp: mini_fight_12.c's stand, bell and hammer
+        view.bell1[0] = view.first + 0x3D;
+        view.bell1[1] = view.first + 0x3F;
+        view.bell1[2] = view.first + 0x3E;
+        view.bell1_radius = std::max(set.models[0x3D].radius, 0.01f);
+    }
     static const char* const arrows[] = {"ARROW_1P", "ARROW_2P", "ARROW_3P", "ARROW_4P", "ARROW_COM"};
     for (int i = 0; i < 5; ++i) {
         if (const auto found = monkeys.common.find(arrows[i]); found != monkeys.common.end()) {
@@ -138,6 +144,10 @@ void load_fight_view2(FightView& view, SetsAhead& ahead, const Disc& disc, Rende
     view.glove2_radius = std::max(set.models[0x8F].radius, 0.01f);
     view.metal2_radius = std::max(set.models[0xAC].radius, 0.01f);
     view.spring2 = first + 0xA6;
+    for (int i = 0; i < 3; ++i) {
+        view.bell2[i] = first + 0x91 + i;
+    }
+    view.bell2_radius = std::max(set.models[0x91].radius, 0.01f);
     view.crown2 = first + 0x58; // decomp2: fight_markers_init's crownModel
 }
 
@@ -451,4 +461,5 @@ void draw_fight(const FightView& view, const World& last, const World& world, st
     }
     draw_fight_rings(view, last, world, part, scene);
     draw_fight_markers(view, last, world, locals, part, aspect, scene);
+    add_fight_letterbox(world, part, aspect, scene);
 }

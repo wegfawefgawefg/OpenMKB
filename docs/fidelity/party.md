@@ -989,3 +989,53 @@ gauge hum follows the first watched golfer or shooter powering up. Checked only 
 ## Play-through QA of game 1's Billiards, Golf and Target
 Not reached: the budget went to the prize-giving. Only their endings were captured (--end-at, the sheets above);
 rules pages, play, HUD and music in play were not looked at this batch.
+
+# Play-through QA, 2026-12-09 (partyqa5): game 1's Golf and Target, Fight 1's points, podium1's notes
+
+Method: `--host-bot 0` now plays Golf, Target and Billiards for player 1 (src/input/party_bot.cpp, captures only): golf
+tries every gauge step and yaw near the aim on copies of the World (lifts and greens moving) and swings the nearest the
+cup; billiards takes the computer's own plan at its best level and turns the aim with the stick as a player does;
+Target opens the wings as it falls, steers for the middle and shuts them when a world run on says the drop scores its
+most. The script's presses only reach the cards and results. Sheets (`--fps 60 --movie`, every 60/90 frames) and
+OPENMKB_AUDIO_LOG in the scratchpad's partyqa5/{golf1,target1}.
+
+## Monkey Golf 1 (Front 9, one player): the whole game
+- Checked: rules page (Holes Front 9), each hole's fly-over (omk2) and glf in play, START, the gauge, HOLE IN ONE /
+  BIRDIE, out of bounds, the card after every hole (STROKEPLAY 1ROUND 9 HOLES), nine holes (22 strokes, hole 5 given
+  up at 10), the results, the prize-giving (CONGRATULATIONS! RANK IN, hyo), back to the rules page with the
+  Personal best line.
+- Fixed: the song. The original turns glf down over 8 steps at the holing and at out of bounds' jingle
+  (u_play_music(0, 8)), keeps it silent on the card and brings it back at the next turn (u_play_music(100, 8)); ours
+  stopped it with a 1 s fade, and restarted glf for one step before each card.
+- Fixed: the prize-giving stood on the last hole's slope. golf_load_results loads hole 18's stage and golf_draw draws
+  only its background, the podiums and the effects in GOLF_STATE_FINAL_RESULTS; ours now does the same.
+- Not compared: the HUD's sizes and places against golf_draw_* one by one; two golfers taking turns.
+
+## Monkey Target 1 (5 rounds, one player)
+- Checked: rules page (Rounds 5), ROUND 1, the roulette and PRESS, READY, the ramp, the flight, FALL OUT into the sea;
+  tget_int then tget_lp, the landing dips (0 over 1 s, back over 1 s).
+- Not finished: the bot stops the roulette now, but it still can't land. With the stick only turning, it dives
+  from the ramp, speeds up to about 98 mph and goes into the sea before the island is near (both runs, rounds 1-3,
+  FALL OUT each time). It needs to pull up (stick back) to hold its height; not done. The landing, the points
+  count, the results and Target 1's prize-giving were not reached in play (podium1 saw only the end via --end-at).
+
+## Fight 1's prize-giving: KO points over the podiums
+- Ported fight_hud_show_results: over each fighter's podium (mini_commend_get_player_podium_pos, z - 0.25, on
+  screen), the KO points of every round (Fighter::total, new; World change) roll up from 0 once the podium has been
+  on screen, with the bar of rounds needed and a banana popping in for each won, one each 16 steps
+  (fight_hud_result_score_main/_win_bar_main). The in-game panel also lacked its KO label (bitmap 0x907); added.
+- Not captured this batch (budget): it builds; look at it in the next Fight 1 capture.
+
+## podium1's notes
+- Golf 1's prize-giving against the slope: fixed (above).
+- Bowling 1's fireworks: game 1's bowl_fireworks_* is the same code as game 2's; now on in Bowling 1 too, drawn with
+  game 1's common model 0x1B and its sounds 0xAB/0xAC from game 1's bank. Not captured.
+- The mirrored motion for rank 2: found, not done. mini_commend_ape_thread sets the motion's flag 4 for a podium in
+  the first half with pose 2 (or MeeMee with pose 3); u_update_skel_anim then plays the motion x-flipped
+  (u_interpolate_joint_motion with the skeleton's joint-swap tables lbl_80114DD0/DE0, x negated). Our game 1
+  monkeys have no flipped motion; it needs those tables and the flip in the motion code.
+- Race 1's result board with 8 racers: not reached.
+
+## Not reached
+- Billiards 1's play-through (the bot is built, never run on it); Target 1 to the results.
+- Two seats' sounds in Target, Golf and Billiards: no two-seat capture was made.

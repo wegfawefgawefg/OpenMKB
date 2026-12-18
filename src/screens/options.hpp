@@ -1,6 +1,6 @@
 #pragma once
 // The game options' names, values, words and icons, for the menus' options pages and the pause
-// menu's Game options alike. Which rows there are: world/options.hpp.
+// menu's Rules alike. Which rows there are: world/options.hpp.
 #include "screens/icons.hpp"
 #include "world/options.hpp"
 

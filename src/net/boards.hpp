@@ -28,14 +28,15 @@ struct BoardAnswer {
 struct SentAnswer {
     bool okay = false;    // the service answered
     bool taken = false;   // and the run counts
+    bool pending = false; // taken, but its build's checker isn't on the service yet: it counts once it is
     std::string why;      // or why not
     int place = 0, total = 0;
 };
 
 std::string boards_url();
 SentAnswer boards_send(const std::string& key, const std::string& name, const std::vector<std::uint8_t>& replay);
-// board: board_of's; sim: the build's; week: only the last 7 days
-BoardAnswer boards_get(const std::string& board, const std::string& sim, bool week, const std::string& key);
+// board: board_of's; epoch: physics_epoch, whose boards they are; week: only the last 7 days
+BoardAnswer boards_get(const std::string& board, int epoch, bool week, const std::string& key);
 bool boards_get_replay(std::int64_t id, std::vector<std::uint8_t>& replay, std::string& error);
 
 std::string base64(const std::vector<std::uint8_t>& bytes);

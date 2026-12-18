@@ -69,7 +69,8 @@ int run_pause_menu(State& state, Ui& ui, const std::vector<PauseRow>& rows, floa
     const UiInput& in = ui.in;
     if (pause.taken < 0) {
         const int before = list.cursor;
-        list.cursor = std::clamp(list.cursor + (in.down ? 1 : 0) - (in.up ? 1 : 0), 0, count - 1);
+        // round from the last row to the first and back. decomp2: u_handle_pause_menu_navigation
+        list.cursor = (list.cursor + (in.down ? 1 : 0) - (in.up ? 1 : 0) + count) % count;
         int take = -1;
         for (int i = 0; i < count; ++i) {
             const float y = row_y(i, pause.y);
@@ -101,11 +102,17 @@ int run_pause_menu(State& state, Ui& ui, const std::vector<PauseRow>& rows, floa
             if (exit == PauseExit::none) {
                 pause.wait = 2;
             } else {
-                // decomp2: pause_menu.c exit: the mask to black (or white) over 60 with the music
+                // decomp2: pause_menu.c exit: the mask to black (or white) over 60 with the music; Story's
+                // Stage select brings the board's song in at once instead, the floor's out over 60
+                // (u_activate_pause_menu_item's play_track_and_fade_out_other_tracks(0, 60, 100))
+                const bool board_song = exit == PauseExit::white && state.world.run.course == Course::story;
                 pause.leaving = exit_steps;
                 start_screen_fade(state.fade, FadeKind::out, exit == PauseExit::white ? Colour{1, 1, 1, 1}
                                                                                        : Colour{0, 0, 0, 1},
-                                  exit_steps, true);
+                                  exit_steps, !board_song);
+                if (board_song) {
+                    audio_music_cross(ui.audio, Game::two, 0, 1.0f); // a paused world plays no stage sounds
+                }
             }
         }
     }

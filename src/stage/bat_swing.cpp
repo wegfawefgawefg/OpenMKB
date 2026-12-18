@@ -15,6 +15,7 @@ static constexpr std::uint32_t anim_size = 0x1C, key_size = 0x10;
 // decomp2: bb_obj.c's batAnims: each character's turns and places, 14 each (the odd motions, then the even)
 static constexpr std::uint32_t turn_tables[4] = {0x7A118, 0x7EF48, 0x7CC78, 0x7BAE8};
 static constexpr std::uint32_t place_tables[4] = {0x7A2A0, 0x7F0D0, 0x7CE00, 0x7BC70};
+static constexpr std::uint32_t lot_eye_anim = 0x7F334, lot_target_anim = 0x7F440; // decomp2: bbLotEye, bbLotTarget
 
 static std::uint32_t be32(const std::vector<std::uint8_t>& b, std::uint32_t at) {
     return static_cast<std::uint32_t>(b[at]) << 24 | static_cast<std::uint32_t>(b[at + 1]) << 16 |
@@ -84,14 +85,14 @@ static float key_value(const std::vector<BatKey>& keys, float time) {
 }
 
 // decomp2: bb_anim_get
-static Vec3 anim_value(const BatAnim& anim, float time) {
+Vec3 bat_anim_value(const BatAnim& anim, float time) {
     return {key_value(anim.channels[0], time), key_value(anim.channels[1], time), key_value(anim.channels[2], time)};
 }
 
 Mtx bat_in_hand(const BatSide& side, int motion, float frame) {
     const int m = motion >= 0 && motion < bat_motions ? motion : 0;
-    const Vec3 turn = anim_value(side.turn[static_cast<std::size_t>(m)], frame);
-    const Vec3 place = anim_value(side.place[static_cast<std::size_t>(m)], frame);
+    const Vec3 turn = bat_anim_value(side.turn[static_cast<std::size_t>(m)], frame);
+    const Vec3 place = bat_anim_value(side.place[static_cast<std::size_t>(m)], frame);
     Mtx out = translation({0.1f * place.x, 0.1f * place.y, 0.1f * place.z});
     rotate_z(out, static_cast<std::int16_t>(static_cast<int>(degrees_to_angle * turn.z)));
     rotate_y(out, static_cast<std::int16_t>(static_cast<int>(degrees_to_angle * turn.y)));
@@ -180,6 +181,10 @@ const BatData& bat_data(GameData& data) {
     std::string error;
     if (!read_ballpark_data(data.discs[1], rel, error)) {
         std::fprintf(stderr, "bat: %s\n", error.c_str());
+        return bat;
+    }
+    if (!read_anim(rel, lot_eye_anim, bat.lot_eye) || !read_anim(rel, lot_target_anim, bat.lot_target)) {
+        std::fprintf(stderr, "bat: the draw's camera keys are not as expected\n");
         return bat;
     }
     for (int c = 0; c < 4; ++c) {

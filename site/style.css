@@ -41,6 +41,8 @@ h1 { margin: 0; font-size: 88px; line-height: 1; font-weight: 700; letter-spacin
 .hero-shot { display: block; border-radius: 22px; overflow: hidden; border: 6px solid #fff;
   box-shadow: 0 10px 0 rgba(0, 50, 110, 0.25), 0 24px 40px rgba(0, 40, 90, 0.3); transform: rotate(1.5deg); }
 .hero-shot img { display: block; width: 100%; height: auto; }
+.trailer { display: block; width: 100%; height: auto; border-radius: 22px; border: 6px solid #fff; background: #000;
+  box-shadow: 0 10px 0 rgba(0, 0, 0, .12); }
 
 /* banana buttons */
 .button { display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;

@@ -7,6 +7,7 @@
 #include "stage/stage.hpp"
 #include "view/ape2.hpp"
 #include "view/background.hpp"
+#include "view/free_camera.hpp"
 #include "view/ball.hpp"
 #include "view/stage2_view.hpp"
 #include "world/collide.hpp"
@@ -268,9 +269,9 @@ struct Cutscene {
 };
 
 // what follows the camera: the 3D, put first in the frame; `wanted` the cutscene now (course2.hpp), -1 none
-// (the cutscene's files and stages go). Steps the scene by `seconds`.
+// (the cutscene's files and stages go). Steps the scene by `seconds`. The free camera, when on, sees it
 void draw_cutscene(Cutscene& cutscene, GameData& data, Renderer& renderer, const Ball2Models& balls, int wanted,
-                   float seconds, Frame& frame);
+                   float seconds, FreeCamera& free, Frame& frame);
 void forget_cutscene(Cutscene& cutscene, Renderer& renderer);
 // decomp2: author_story_tick: Start fades out over 30 steps (or what is left of the last scene); an
 // ending (author_ending_tick) to white over 60

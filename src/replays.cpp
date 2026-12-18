@@ -3,6 +3,8 @@
 
 #include "local_runs.hpp"
 #include "sim_hash.hpp"
+#include "stage_hash.hpp"
+#include "world/physics_epoch.hpp"
 #include "state.hpp"
 #include "user_folder.hpp"
 
@@ -18,7 +20,7 @@ static constexpr float line_shown_seconds = 7;
 static constexpr int watch_end_frames = 120; // the end of a replay stays up this long
 
 std::string replay_file(const std::string& board, const char* which) {
-    return user_folder() + "replays/" + sim_hash + "/" + board + "." + which + ".rpl";
+    return user_folder() + "replays/" + stage_hash + "/" + board + "." + which + ".rpl";
 }
 
 bool load_replay_file(const std::string& path, Replay& replay) {
@@ -81,6 +83,7 @@ static std::string ordinal(int place) {
 void replays_start(State& state, bool headless) {
     Replays& replays = state.replays;
     replays.key = install_key();
+    gather_old_runs();
     const char* url = std::getenv("OPENMKB_BOARDS_URL");
     replays.send = !headless || (url && *url);
 }
@@ -119,7 +122,10 @@ static RunNews keep_run(Replay replay, Disc disc1, Disc disc2, std::string key, 
         return news;
     }
     const SentAnswer sent = boards_send(key, name, replay_bytes(replay));
-    if (!sent.okay || !sent.taken) {
+    if (sent.okay && sent.pending) {
+        SDL_Log("boards: %s run held until this build's checker is on the service", board.c_str());
+        news.line += (news.line.empty() ? "" : " - ") + std::string("Submitted, being checked");
+    } else if (!sent.okay || !sent.taken) {
         SDL_Log("boards: %s run not taken: %s", board.c_str(), sent.why.c_str());
         if (sent.okay && !sent.why.empty()) {
             news.line += (news.line.empty() ? "" : " - ") + sent.why;
@@ -208,6 +214,8 @@ void replays_after(State& state, const SeatInputs& local) {
         recording.on = true;
         recording.replay.wire = net_wire_version;
         recording.replay.sim = sim_hash;
+        recording.replay.stage = stage_hash;
+        recording.replay.epoch = physics_epoch;
         recording.replay.start = start;
         started[static_cast<std::size_t>(at)] = start.kind > RunKind::course && replays.before->tick != 0;
     }
@@ -255,6 +263,12 @@ static void stop_watching(State& state) {
 void watch_replay(State& state, const Replay& replay, const std::string& who) {
     if (state.session.role != SessionRole::alone) {
         show_message(state, "Leave the party to watch a replay");
+        return;
+    }
+    // it plays the same only on its own stage play, whatever else differs between the builds
+    if (replay.stage != stage_hash) {
+        show_message(state, "That run was recorded on another version of the physics");
+        SDL_Log("replays: not watched: stage %s, this build's %s", replay.stage.c_str(), stage_hash);
         return;
     }
     Watching& watching = state.replays.watching;

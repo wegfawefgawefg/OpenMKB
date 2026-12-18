@@ -13,13 +13,17 @@ struct BoatCourse {
     int stage;
     float length;
     bool looped;
+    std::uint8_t laps;       // by default (decomp2: boatDefaultLaps, mkb2.main_loop.rel .data 0x65970)
+    std::uint8_t time_start; // racing alone: seconds on the clock at GO
+    std::uint8_t time_bonus; // and added at each lap and mark
+    std::array<float, 4> marks; // where the bonus is given, 0 to 100; 0 for none
 };
 
 // decomp2: boatCourses
 static constexpr BoatCourse courses[boat_courses] = {
-    {"FLOWER GARDEN SIDE", 138, 361.0f, true},
-    {"WOODY ARCH RIVER", 139, 753.0f, true},
-    {"WATER DRAGON ROUTE", 140, 1422.0f, false},
+    {"FLOWER GARDEN SIDE", 138, 361.0f, true, 4, 80, 40, {}},
+    {"WOODY ARCH RIVER", 139, 753.0f, true, 2, 80, 25, {42.11f, 69.65f, 0, 0}},
+    {"WATER DRAGON ROUTE", 140, 1422.0f, false, 1, 70, 20, {30.75f, 42.84f, 57.49f, 71.83f}},
 };
 
 // decomp2: boatPointsByPlace, by boats - place; the original's four, then on the same way
@@ -37,7 +41,30 @@ int boat_laps(const World& world, int course) {
     if (!courses[std::clamp(course, 0, boat_courses - 1)].looped) {
         return 1;
     }
-    return std::clamp(static_cast<int>(world.boat_rules.laps), 1, max_boat_laps);
+    // decomp2: boat.c: a grand prix rows each course's default
+    if (world.boat_rules.mode == BoatMode::grand_prix) {
+        return courses[std::clamp(course, 0, boat_courses - 1)].laps;
+    }
+    return std::clamp(static_cast<int>(world.boat_rules.laps[static_cast<std::size_t>(std::clamp(course, 0, 2))]), 1,
+                      max_boat_laps);
+}
+
+int boat_time_start(int course) {
+    return courses[std::clamp(course, 0, boat_courses - 1)].time_start;
+}
+
+// decomp2: fn_14_8768: a mark passed either way
+static bool passed_mark(const BoatCourse& course, const Boater& b) {
+    for (const float mark : course.marks) {
+        if (mark <= 0) {
+            break;
+        }
+        if ((b.lap_t > 0 && b.progress >= mark && b.prev_progress < mark) ||
+            (b.lap_t < 0 && b.progress <= mark && b.prev_progress > mark)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool boat_is_last_round(const BoatRace& boat) {
@@ -52,15 +79,17 @@ int boat_random(World& world) {
 
 void init_boat_rules(BoatRules& rules) {
     rules = {};
-    rules.laps = 3;
+    for (int course = 0; course < boat_courses; ++course) {
+        rules.laps[static_cast<std::size_t>(course)] = courses[course].laps;
+    }
     rules.computers = 1;
     rules.items = 1;
     rules.catch_up = 1;
 }
 
 bool boat_rules_sound(const BoatRules& rules) {
-    return rules.mode <= BoatMode::grand_prix && rules.course < boat_courses && rules.laps >= 1 &&
-           rules.laps <= max_boat_laps && rules.computers <= 1 && rules.items <= 1 && rules.catch_up <= 1;
+    return rules.mode <= BoatMode::grand_prix && rules.course < boat_courses &&
+           std::all_of(rules.laps.begin(), rules.laps.end(), [](std::uint8_t laps) { return laps >= 1 && laps <= max_boat_laps; }) && rules.computers <= 1 && rules.items <= 1 && rules.catch_up <= 1;
 }
 
 void start_boat(World& world) {
@@ -98,6 +127,7 @@ static void start_course(World& world, const Stage& stage) {
     boat.phase = BoatPhase::intro;
     boat.phase_steps = boat_intro_steps;
     boat.box_steps = 15 * 60;
+    boat.time_left = courses[boat.course].time_start * 60;
 
     world.game = world.started_game = Game::two;
     world.stage = world.started_stage = stage.id;
@@ -210,7 +240,12 @@ static void step_racing(World& world) {
     BoatRace& boat = world.boat;
     boat.steps += 1;
     sort_places(boat);
-    if (race_over(world)) {
+    // decomp2: boat.c: racing alone, the clock runs down; at 0 the race is over
+    if (boat.clocked != 0 && boat.time_left > 0) {
+        boat.time_left -= 1;
+    }
+    if (race_over(world) || (boat.clocked != 0 && boat.time_left == 0)) {
+        boat.clocked = 0;
         for (Boater& b : boat.boaters) {
             if (!b.out && !b.finished) {
                 b.state = BoaterState::drift; // decomp2: ball state 13, retire
@@ -293,12 +328,19 @@ static void step_phase(World& world) {
         }
         break;
     case BoatPhase::ready:
-        if (boat.phase_steps % 60 == 0 && boat.phase_steps > 0) {
+        if (boat.phase_steps % 60 == 59) { // decomp2: fn_14_1A664: the last frame of each second
             add_cue(world, CueKind::boat, world.leader, boat_cue_count, {});
         }
         if (boat.phase_steps == 0) {
             boat.phase = BoatPhase::race;
             add_cue(world, CueKind::boat, world.leader, boat_cue_go, {});
+            // decomp2: boatFlags 1: one player races against the clock
+            if (count_humans(world) == 1) {
+                for (int i = 0; i < max_players; ++i) {
+                    boat.clocked = plays(world.players[static_cast<std::size_t>(i)]) ? static_cast<std::uint8_t>(i + 1)
+                                                                                     : boat.clocked;
+                }
+            }
             // decomp2: the ready state's FORCE_FIRE: each boat is pushed off its start, 0.4 ahead
             for (int i = 0; i < max_players; ++i) {
                 Boater& b = boat.boaters[static_cast<std::size_t>(i)];
@@ -327,6 +369,28 @@ static void step_phase(World& world) {
     }
 }
 
+// decomp2: boat_race: racing alone, a lap or a mark passed adds the course's bonus to the clock (600 s at
+// most) with TIME BONUS, or FINAL LAP going into the last; home, the clock stops
+static void step_clock(World& world) {
+    BoatRace& boat = world.boat;
+    boat.bonus_steps = boat.bonus_steps > 0 ? static_cast<std::uint16_t>(boat.bonus_steps - 1) : 0;
+    if (boat.clocked == 0 || boat.phase != BoatPhase::race) {
+        return;
+    }
+    const int index = boat.clocked - 1;
+    const Boater& b = boat.boaters[static_cast<std::size_t>(index)];
+    const bool lapped = b.popup_steps == 120 && !b.finished; // set this step (boat_ball.cpp step_progress)
+    if (lapped || passed_mark(courses[boat.course], b)) {
+        boat.time_left = std::min(boat.time_left + courses[boat.course].time_bonus * 60, 600 * 60);
+        if (!lapped || b.lap + 1 != boat.laps) {
+            boat.bonus_steps = 120;
+            add_cue(world, CueKind::boat, index, boat_cue_time_bonus, world.balls[static_cast<std::size_t>(index)].pos);
+        }
+    } else if (b.finished) {
+        boat.clocked = 0;
+    }
+}
+
 // the race, then the stage, the boats, what floats about and the cameras
 void step_boat(World& world, GameData& data) {
     BoatRace& boat = world.boat;
@@ -351,6 +415,7 @@ void step_boat(World& world, GameData& data) {
         }
     }
     collide_boats(world);
+    step_clock(world);
     step_boat_items(world, *stage);
     for (int i = 0; i < max_players; ++i) {
         step_boat_camera(world, *stage, i);

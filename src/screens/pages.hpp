@@ -9,7 +9,7 @@
 #include "screens/pause_menu.hpp"
 #include "screens/ranking_screen.hpp"
 #include "screens/ranking_screen2.hpp"
-#include "screens/replay_banner2.hpp"
+#include "screens/replay_banner.hpp"
 // A player's own pages, on their own screen over whatever the party is doing: the title, the pause
 // menu, the party, the monkey, the settings. The last one opened is on top and the only one drawn.
 #include "screens/ui.hpp"
@@ -37,6 +37,8 @@ enum class Page {
     stage_list,  // a course's or world's stages
     stage_board, // a stage: play it, its runs here and online
     video,
+    camera,
+    views, // friends' views and split screens
     sound,
     controls,
     stick,
@@ -48,6 +50,7 @@ enum class Page {
     members, // who is in the party: pick one
     member,  // what to do about them: watch them in a corner, remove them
     theatre, // any scene of either game, watched alone (page_theatre.cpp)
+    music,   // both games' songs to listen to, this machine's own (page_music.cpp)
     howto,   // game 2's how-to pages (page_howto.cpp)
 };
 
@@ -58,6 +61,7 @@ struct OpenPage {
     UiList list;
     float shown_at = -100;  // Pages::seconds when it came up, opened or back from one above it
     bool from_left = false; // back from one above it: game 1's pages come in from the other side
+    float leaving_at = -1;  // game 2's look: back was pressed, Pages::seconds; it goes 15 steps later
 };
 
 // the title's letters coming in
@@ -76,6 +80,7 @@ enum class AttractPart : std::uint8_t { none, replay, logo, first_logo2, howto, 
 // the attract loop after the title has stood, and the boot's logo. decomp: adv.c
 struct TitleAttract {
     AttractPart part = AttractPart::none;
+    bool skipped = false; // Start's banner is coming down: no more tables (titleSkipTimer)
     AvLogo logo, last_logo; // submode_adv_logo_*
     FirstLogo2 first_logo2; // game 2's at boot
     TextureId splash2 = no_texture; // its SEGA picture, kept
@@ -91,7 +96,7 @@ struct TitleAttract {
     int timer = 0; // the rankings': modeCtrl.submodeTimer, from 2520
     RankingScreen ranking, last;
     RankingScreen2 ranking2, last2; // game 2's
-    ReplayBanner2 banner2;          // game 2's, over its replays
+    ReplayBanner banner;          // over the replays under the rankings
     float logo_x = 8, last_logo_x = 8; // show_rank_title_logo, pushed off by the bars (game 2's from 16)
     int logo_turn = 0, last_logo_turn = 0;
     bool logo_gone = false; // once the bar is right across
@@ -114,7 +119,19 @@ struct Title {
     bool leaving = false;   // Game Start: fading to black, then the menus
     float press_steps = 0;  // PRESS START's colour wave
     int idle = 0;           // steps on the title: at 1200 the attract loop (title_attract.cpp)
+    int skip = -1;          // steps left of Start's banner over the attract loop, -1 none
     TitleAttract attract;
+};
+
+// Page::music's player
+inline constexpr int order_list = 0, order_repeat = 1, order_shuffle = 2;
+struct Jukebox {
+    int song = -1;         // in the page's list, the one playing or last played; -1 none yet
+    bool playing = false;  // asked for, not stopped
+    double stopped_at = 0; // where Stop left it, seconds: Play goes on from there
+    int order = order_list;
+    std::uint32_t random = 0x2545F491u; // shuffle's
+    bool dragging = false; // the mouse has the bar
 };
 
 struct Pages {
@@ -154,10 +171,13 @@ struct Pages {
     float ui_scale = 1;
     // Page::member: whom
     int member = 0;
+    Jukebox jukebox; // Page::music
 };
 
 void open_page(State& state, Page page);
 void close_page(State& state);
+// back from a page of rows: game 2's look waits 15 steps while they fade, else as close_page
+void back_page(State& state);
 // another in the top one's place: a tab
 void switch_page(State& state, Page page);
 // the page closed last, again, as it was left
@@ -188,6 +208,8 @@ void stage_board_page(State& state, Ui& ui);
 // every frame: the pages come back after a stage played from them
 void follow_stage_play(State& state);
 void video_page(State& state, Ui& ui);
+void camera_page(State& state, Ui& ui);
+void views_page(State& state, Ui& ui);
 void sound_page(State& state, Ui& ui);
 void controls_page(State& state, Ui& ui);
 void stick_page(State& state, Ui& ui);
@@ -203,6 +225,15 @@ void member_page(State& state, Ui& ui);
 // page_theatre.cpp: the list; a game 2 scene playing from it (true while one is, with its lines drawn);
 // back to the list once the World has played game 1's
 void theatre_page(State& state, Ui& ui);
+// page_music.cpp: the list and the player; true while the page is up, when the menus leave the music to it
+void music_page(State& state, Ui& ui, float seconds);
+bool follow_music_page(State& state);
+// its look is the game's of the song playing, or last played: game 1's till one is
+bool music_look2(const State& state);
+// page_monkey.cpp: the menus' four monkeys in a row under a sheet, as the Monkey page has them (game 2's over its
+// backdrop, game 1's over game 1's); dancing, and
+// bobbing with how loud the music is (0-1)
+void draw_menu_monkeys(State& state, Canvas& canvas, float sheet_bottom, float seconds, bool dance, float loud);
 // game 2's how-to pages for a game type (howto.hpp): from the party game list, or the pause menu
 void open_howto_page(State& state, int game_type, bool from_menu);
 // the game type the pause menu's How to play shows, -1 for none

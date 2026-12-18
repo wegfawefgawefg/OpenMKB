@@ -753,25 +753,34 @@ void step_boat_camera(World& world, const Stage& stage, int index) {
     if (step_boat_goal_camera(world, index)) {
         return;
     }
+    // decomp2: fn_14_EAE0, fn_14_ED00: the look-at 1 over the boat; the eye 3 back from it and 0x880 up, turned to
+    // the way from the boat's point on the course to 10 further on, eased in over 0.5 s and kept 3 away
     const bool looped = course_looped(world);
-    const Vec3 ahead = course_point(stage.race.path, fb.progress + 10 * race.dist_per_unit * 3, looped);
-    Vec3 way = ahead - ball.pos;
+    const float look_height = 1.0f;
+    const float eye_y = 3.0f * sine(0x880);
+    const float eye_dist = 3.0f * cosine(0x880);
+    Vec3 way = course_point(stage.race.path, fb.progress + 10 * race.dist_per_unit, looped) -
+               course_point(stage.race.path, fb.progress, looped);
     way.y = 0;
     if (normalize(way) <= 0) {
         way = {0, 0, -1};
     }
-    const Vec3 look = ball.pos + Vec3{0, 0.7f, 0};
-    const float pitch_c = cosine(0x880), pitch_s = sine(0x880);
-    Vec3 eye = look - way * (3.0f * pitch_c) + Vec3{0, 3.0f * pitch_s + 0.6f, 0};
-    eye.y = std::max(eye.y, fb.water_y + 0.8f);
+    const Vec3 look = ball.pos + Vec3{0, look_height, 0};
+    Vec3 eye = look - way * eye_dist + Vec3{0, eye_y, 0};
+    eye.y = std::max(eye.y, fb.water_y + eye_y + look_height);
     if (first) {
         camera.eye = eye;
-        camera.look_at = look;
-    } else {
-        camera.eye_vel = (eye - camera.eye) * 0.2f; // kept for the goal's watching camera
-        camera.eye = camera.eye + camera.eye_vel;
-        camera.look_at = camera.look_at + (look - camera.look_at) * 0.35f;
     }
+    camera.eye_vel = (eye - camera.eye) * (1.0f / 30); // kept for the goal's watching camera
+    Vec3 from = camera.eye + camera.eye_vel - look;
+    const float keep_y = from.y;
+    const float from_length = length(from);
+    if (from_length > 0) {
+        from = from * (eye_dist / from_length);
+    }
+    from.y = keep_y;
+    camera.eye = look + from;
+    camera.look_at = look;
     camera.state = CameraState::play;
     face(camera, camera.look_at - camera.eye);
 }

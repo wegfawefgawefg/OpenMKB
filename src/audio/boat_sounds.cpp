@@ -7,7 +7,8 @@
 #include <algorithm>
 
 static constexpr int course_songs[boat_courses] = {8, 71, 75}; // decomp2: boat_course.c
-static constexpr int win_song = 77, retire_song = 76, results_song = 49;
+static constexpr int win_song = 77, retire_song = 76;
+static constexpr int result_fade_steps = 60;
 // decomp2: boat.c's waterfalls on Water Dragon Route
 static constexpr Vec3 waterfall_at[2] = {{65.171f, -56.97f, -213.22f}, {4.583f, -88.29f, -308.583f}};
 
@@ -27,9 +28,8 @@ static void play_cue(Audio& audio, BoatSounds& sounds, const World& world, const
     case boat_cue_go:
         audio_play(audio, sound2(623));
         break;
-    case boat_cue_lap:
-        // decomp2: boat_hud: TIME BONUS when racing alone
-        if (mine && is_human(world, cue.player) && boat.boats <= 1) {
+    case boat_cue_time_bonus: // decomp2: fn_14_19CDC
+        if (mine) {
             audio_play(audio, sound2(615));
         }
         break;
@@ -178,6 +178,10 @@ static void play_states(Audio& audio, BoatSounds& sounds, const World& world, in
         sound_first_time(sounds.beeped, world.tick)) {
         audio_play(audio, sound2(624));
     }
+    // decomp2: fn_14_19DB0: TIME BONUS blinking: a beep on each of its first six blinks
+    if (boat.bonus_steps >= 80 && (120 - boat.bonus_steps) % 8 == 0 && sound_first_time(sounds.bonus_beeped, world.tick)) {
+        audio_play(audio, sound2(0x270));
+    }
     // decomp2: boat_ball: the screws turn with the strokes while powered up
     const bool powered = own.power_steps > 30 && boat.phase == BoatPhase::race;
     const bool left = powered && own.ape_motion != 2, right = powered && own.ape_motion != 1;
@@ -196,9 +200,7 @@ static void play_states(Audio& audio, BoatSounds& sounds, const World& world, in
 void play_boat_sounds(Audio& audio, BoatSounds& sounds, const World& world, int player) {
     const BoatRace& boat = world.boat;
     const int song = course_songs[boat.course < boat_courses ? boat.course : 0];
-    if (boat.phase == BoatPhase::result) {
-        audio_music(audio, Game::two, results_song, 0.5f);
-    } else if (sounds.jingle < 0) {
+    if (sounds.jingle < 0) {
         audio_music(audio, Game::two, song, 0.5f);
     } else {
         // the goal's jingle goes over the course's song, which goes on at 1 and comes back where it was
@@ -208,6 +210,11 @@ void play_boat_sounds(Audio& audio, BoatSounds& sounds, const World& world, int 
         } else {
             audio_music_cross(audio, Game::two, song, 0.0f);
         }
+    }
+    // the points board has the course's song; it goes down over the board's last second, and hyosho is the
+    // prize-giving's. decomp2: boat_points (g_change_music_volume(boatCourse->music, 60, 0) at boatTimer 60)
+    if (boat.phase == BoatPhase::result && boat.phase_steps <= result_fade_steps) {
+        audio_music_duck(audio, 0.0f, result_fade_steps / 60.0f);
     }
     for (int i = 0; i < world.cue_count; ++i) {
         if (world.cues[i].kind == CueKind::boat) {

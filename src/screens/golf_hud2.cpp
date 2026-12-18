@@ -134,7 +134,7 @@ void draw_cup_info2(Canvas& canvas, const World& world, int player) {
 
 // decomp2: g_smth_with_golf_wind_velocity, golf_draw_wind: the speed in miles an hour under WIND, an
 // arrow turned to where it blows as this view looks
-void draw_wind2(Canvas& canvas, const World& world, int player) {
+void draw_wind2(Canvas& canvas, const World& world, int) {
     const Golf& golf = world.golf;
     const float z = canvas.zoom;
     canvas.zoom_about = Zoom::own;
@@ -152,13 +152,7 @@ void draw_wind2(Canvas& canvas, const World& world, int player) {
     }
     digit(ones, 45);
     digit(tenth, 58);
-    // the arrow: up the screen is the way the camera looks
-    const PlayCamera& camera = world.players[player].camera;
-    const float turn = static_cast<float>(static_cast<Angle>(golf.wind_angle - camera.rot.y + 0x8000)) * 360.0f / 65536.0f;
-    const Colour colour = golf.wind_speed > 6.67f ? rgb(0xFF, 0x30, 0x20)
-                          : golf.wind_speed > 3.33f ? rgb(0xFF, 0xE0, 0x20) : Colour{1, 1, 1, 1};
-    draw_bitmap(canvas, bmp_com_arrow, {.x = 65 * z, .y = 330 * z, .align = Align::centre, .scale_x = 1.6f, .scale_y = 1.6f,
-                                        .turn = turn, .colour = colour});
+    // the arrow is 3D: view/golf_view.cpp draw_golf_wind2
     canvas.zoom_about = Zoom::corners;
 }
 
@@ -197,10 +191,9 @@ static int round_score(const World& world, int player) {
     return score;
 }
 
-// decomp2: golf_draw_nine_slice: common's menu_kiwaku (0x44), its 6-texel corners and edges kept,
-// the middle stretched, w x h centred on x, y
-static void draw_box(Canvas& canvas, float x, float y, float width, float height) {
-    static constexpr Bitmap box = static_cast<Bitmap>((bank_com2 << 8) + 0x44);
+// decomp: golf_draw_nine_slice; decomp2: the same: common's menu_kiwaku (0x44, game 2's its own), its
+// 6-texel corners and edges kept, the middle stretched, w x h centred on x, y
+static void draw_box(Canvas& canvas, Bitmap box, float x, float y, float width, float height) {
     static constexpr float edge = 6;
     const Picture picture = find_picture(canvas, box);
     const auto w = static_cast<float>(picture.width), h = static_cast<float>(picture.height);
@@ -221,33 +214,69 @@ static void draw_box(Canvas& canvas, float x, float y, float width, float height
     }
 }
 
-// decomp2: golf_draw_name_plate at 120 (still): the plate across the bottom, the character's face,
-// name and score against par
+// decomp: golf_draw_name_plate at 120 (still); decomp2: the same: the plate across the bottom (game 1's
+// golf bitmap 0xA12, game 2's 0x2D), the character's face, name and score against par in font 0xB1
+// (game 2's 3)
 static void draw_name_plate(Canvas& canvas, const World& world, int player) {
     static constexpr const char* names[4] = {"AIAI", "MEEMEE", "BABY", "GONGON"};
+    const bool two = world.golf.game == Game::two;
+    const Font font = two ? Font::text2 : Font::text;
     const int monkey = world.players[static_cast<std::size_t>(player % max_players)].monkey;
     const float spread = screen_spread(canvas);
     canvas.group_x = 320;
     canvas.group_y = 480;
     // out to a wide window's edges whatever the UI scale
     const float across = (640 + 2 * spread) / canvas.zoom;
-    draw_bitmap(canvas, glf2(0x2D), {.x = 320 - across / 2, .y = 400, .scale_x = 80 * across / 640, .scale_y = 6});
-    draw_bitmap(canvas, monkey_face(monkey, false), {.x = 130, .y = 403, .scale_x = 0.46875f, .scale_y = 0.3125f});
+    draw_bitmap(canvas, two ? glf2(0x2D) : bmp_glf_sheet_line,
+                {.x = 320 - across / 2, .y = 400, .scale_x = 80 * across / 640, .scale_y = 6});
+    // game 1's face: charaFaces[chara][0], common's smiling icons 72, 49, 65, 93
+    static constexpr Bitmap smiles[4] = {bmp_com_icon_smile04, bmp_com_icon_gal_smile04, bmp_com_icon_kid_smile02,
+                                         bmp_com_icon_gol_smile04};
+    draw_bitmap(canvas, two ? monkey_face(monkey, false) : smiles[monkey & 3],
+                {.x = 130, .y = 403, .scale_x = 0.46875f, .scale_y = 0.3125f});
     const Look name = {.x = 200, .y = 413};
-    draw_text(canvas, Font::text2, names[std::clamp(monkey, 0, 3)], name);
+    draw_text(canvas, font, names[std::clamp(monkey, 0, 3)], name);
     const int score = round_score(world, player);
-    draw_text(canvas, Font::text2, (score > 0 ? "Score +" : "Score ") + std::to_string(score), {.x = 400, .y = 413});
+    draw_text(canvas, font, (score > 0 ? "Score +" : "Score ") + std::to_string(score), {.x = 400, .y = 413});
 }
 
-// decomp2: golf_draw_round_end: the box, three yellow lines in font 3 squeezed, then EVEN PAR or
+// decomp: golf_draw_round_end under set_text_font(0xB1) (mini_golf.c resultTimer 61 on): the box, three
+// yellow lines from x 83 (90 under par) in font 0xB3 at 0.8 x 1, set out by their leading spaces, then EVEN
+// PAR or UNDER PAR in font 9 (asc_72x64); under it the name plate
+static void draw_round_end1(Canvas& canvas, const World& world, int player) {
+    const int score = round_score(world, player);
+    draw_box(canvas, bmp_com_menu_kiwaku, 320, 155, 416 * 1.3f, 128 * 0.9f);
+    static constexpr const char* even[3] = {"           You're pretty good.", "   If you play all 18 holes, you can try",
+                                            "    to get your name in the Rankings."};
+    static constexpr const char* under[3] = {"Congratulations! That's a great score!",
+                                             "       Now try playing all 18 holes",
+                                             "    to get your name in the Rankings!"};
+    for (int i = 0; i < 3; ++i) {
+        draw_text(canvas, Font::text, score == 0 ? even[i] : under[i],
+                  {.x = score == 0 ? 83.0f : 90.0f, .y = 115 + 29.0f * static_cast<float>(i), .scale_x = 0.8f,
+                   .colour = rgb(0xFF, 0xFF, 0x00)});
+    }
+    draw_text(canvas, Font::asc_72x64, score == 0 ? "EVEN   PAR" : "UNDER  PAR",
+              {.x = score == 0 ? 104.0f : 93.2f, .y = 40, .scale_x = 0.75f, .scale_y = 0.75f,
+               .colour = score == 0 ? rgb(0xFF, 0xA0, 0x00) : rgb(0xFF, 0x46, 0x00)});
+}
+
+// decomp2: golf_draw_round_end (game 1s: draw_round_end1): the box, three yellow lines in font 3 squeezed, then EVEN PAR or
 // UNDER PAR; under it the name plate
-void draw_round_end2(Canvas& canvas, const World& world, int player) {
+void draw_golf_round_end(Canvas& canvas, const World& world, int player) {
     const int score = round_score(world, player);
     const Zoom zoom_about = canvas.zoom_about;
     canvas.zoom_about = Zoom::own;
     canvas.group_x = 320;
     canvas.group_y = 0;
-    draw_box(canvas, 320, 155, 416 * 1.3f, 128 * 0.9f);
+    if (world.golf.game != Game::two) {
+        draw_round_end1(canvas, world, player);
+        draw_name_plate(canvas, world, player);
+        canvas.group_x = canvas.group_y = -1;
+        canvas.zoom_about = zoom_about;
+        return;
+    }
+    draw_box(canvas, static_cast<Bitmap>((bank_com2 << 8) + 0x44), 320, 155, 416 * 1.3f, 128 * 0.9f);
     static constexpr const char* even[3] = {"You're pretty good.", "If you play all 18 holes, you can try",
                                             "to get your name in the Rankings."};
     static constexpr const char* under[3] = {"Congratulations! That's a great score!", "Now try playing all 18 holes",

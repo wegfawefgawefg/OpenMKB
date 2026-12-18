@@ -5,23 +5,22 @@
 
 #include "audio/music.hpp"
 
-static constexpr int soccer_song = 3, goal_song = 86, results_song = 49;
+static constexpr int soccer_song = 3, goal_song = 86;
 
 void play_soccer_sounds(Audio& audio, SoccerSounds& sounds, const World& world) {
     const Soccer& soccer = world.soccer;
     const SoccerStage state = soccer.state.state;
     const bool goal = soccer.state.goal_team >= 0 &&
                       (soccer.state.goal_timer >= 8 || state == SoccerStage::replay || state == SoccerStage::perform);
-    const bool over = state == SoccerStage::gameover || state == SoccerStage::commend;
     // a goal's jingle starts at once over the song, which goes down to 1 over 60 steps and comes back over
     // 60 once the jingle has ended. decomp2: futsal_check_goal (g_fade_track_volume(0, 8): mode 8 is
     // g_change_music_volume(song, 60, 1)), futsal_perform ((100, 8) when 0x56 is no longer heard, or at its end)
     if (!goal) {
         sounds.goal_over = false;
     }
-    if (over) {
-        audio_music(audio, Game::two, results_song, 0.5f);
-    } else if (goal && !sounds.goal_over) {
+    // the song plays on through the game over and the prize-giving (futsal_gameover_*, futsal_commend_init's
+    // fn_1_E4DFC has no song of its own: only mini_commend_init plays hyosho), out with futsal_commend_main's white
+    if (goal && !sounds.goal_over) {
         audio_music_over(audio, Game::two, goal_song, 0.01f, 1.0f);
         if (audio_music_ended(audio, Game::two, goal_song)) {
             sounds.goal_over = true;

@@ -19,6 +19,16 @@ Small things, one line each, by area.
 - The reverb and chorus game 1 turns on in bowling, and for the 1UP sound, isn't there.
 - Two of game 2's effects play a second one under themselves, and one fades as it plays; neither is done.
 
+- Music page (jukebox, 2026-12-17): where some songs play isn't known, so they keep their file names under "Where it
+  plays isn't known": game 1's omk, omk2, grep; game 2's grep, point, sel_clear ("sel clear": the font has no underscore),
+  bbl_looret ("Monkey Baseball: looret"), tns_main2 ("Monkey Tennis: main 2"). Also guessed
+  from the file name only: "Monkey Fight: view", "Monkey Golf: view" (fight_view, golf_view), "Ending 4" (ending4,
+  maybe the Master ending's), the Tennis courts' numbers (tennis_sounds.cpp's order), "Billiards: going first"
+  (bili_senkou). Seeking decodes from the song's start each time: fine for these lengths, heavy if held.
+  Game 1's menus are in the "both" theme, so from the first page the page is in game 1's look until a game 2 song
+  plays. The dancing monkeys go by the backdrop: game 2's apes drawn over game 1's garden weren't seen, so over
+  it (the first page's) they are game 1's, whatever the look. UI scale above 100 doesn't grow pages (they stop at the window), so 140 looks like 100.
+
 ## Renderer
 
 - New shaders have only run on lavapipe (surfaces, shadows, reflections)
@@ -82,6 +92,17 @@ Small things, one line each, by area.
 
 ## Game 2's stages
 
+- Stage clocks, for the owner (stage play: changes the stage hash, so boards and replays): game 2's groups hold 360 for
+  GO's step where the original is already on 361 (one step behind the HUD clock on every game 2 stage), and game 2's
+  stage_time is 240 behind (120 at GO, the original's u_stageTimer 360). Proposed: groups2.cpp step_clock poses from
+  the READY count only while `phase == ready` (GO counts on); groups.cpp step_groups counts game 2's READY from 360
+  (fly_in_steps + countdown_steps) instead of 120; generator_view.cpp drops its + 240. Checked against Dolphin RAM on
+  stages 15 and 30: frame for frame. Details in docs/fidelity/stages2.md "Stage clocks".
+
+- After launch (owner 2026-12-09): see whether SMB2 community custom stages (Sakura Edition and the custom-level tools' .lz files)
+  load as they are, since we read the original stage format. Then a stage editor and a community stage browser online
+  (uploads on the room service, checked leaderboards on stages we didn't ship): the next big release, its own announcement.
+
 - Bananas, bumpers, jamabars, the party ball and the goal's digits are game 2's models (common.gma) but game 1's rules and motion; the goal's tape is game 1's. Balls are game 2's own (view/ball.cpp draw_ball2 and draw_ball2_half: models 0x0B-0x1B, the shell and highlight as
   SurfaceKind::ball_shell, lit by s_ballEnv's mode and the way to each model's bound-sphere middle, or straight ahead): the play ball (kind 3) on its stages, the how-to, replays, Story's scenes, Golf 2 and the staff roll; in Race 2
   kind 0 with one view at the machine, 1 with two, 4 with three or four; Fight 2, Bowling 2, Billiards 2, Target 2's ramp, Monkey Shot,
@@ -98,11 +119,48 @@ Small things, one line each, by area.
   cutscene player, menus2.md section 4: its place is world/course2.cpp finish_story_stage).
 - Story: the cutscene player plays scenes 0-11 (view/cutscene*.cpp); what it still lacks is in menus2.md section 4 "Where it stopped" (soft effects: all the emitter's kinds and the winds' bananas are in; monotone is approximate (the copy's grey plus its tint, not model 97's grain moved by it) and the bath's steam is not in (Bowling 2's lane mirror is in); balls, parts, look, the dialog frame's glyphs and tail, stream sound effects, the high-detail faces); no saved progress (World::story_done and story_order live as long as the party), no world-cleared screen; after the tenth world scenes 10 and 11 (skipped), then Story's name entry and the play points box, then the main menu. Challenge: play points shown after name entry only, no unlocks (Master is always open)
 - The goal, BONUS FLOOR and the course's results use game 1's banners and words; game 2's GOAL!! picture (bmp_nml 0x11) isn't used
-- What is seen through a wormhole (only its frame is drawn)
-- The worlds' own effects: the jungle's bent water, the space colony's light group 4 and its dome shine not darkened by the arm's shadow, bonus (day and night, star flares, refracting glass) and electric (the teal pulse, the turning pool light); the pot's sun flare is not hidden by what is in front of it (the original reads the depth of its points a frame late) and assumes 16:9. The whale's and the gear river's mirrors are lit by the scene's lights, not light group 5
-- The sea floor (bg_wat2): snow, bubbles and stage caustics stay on in split screen (the original turns them off); 3D quads (snow, bubbles, embers) have no fog
-- The lights some stages move (Stage::light_x..z are read, not used); ambient light by group
-- Mirrors; generators (common model 35); the hand-drawn shadows of stages 15, 229, 30, 263 and 320; the shells of stage 348 aren't sorted
+- What is seen through a wormhole (view/wormhole_view.cpp, rend_efc_wormhole.c): in, checked 2026-12-17 on the
+  16 Story and Challenge wormhole stages; 5-1's fronts compared with Dolphin (pics2). The flash after going through
+  is approximate (a darkening through model 94's mask, not the original's turned feedback picture: lighter than
+  Dolphin's). Missing: the surface's shadow. From behind, a wormhole shows its black back plate, as the original does: WORM_SURFACE faces
+  the wormhole's -z and is culled from the +z side, where the frame's plate (z +0.55) hides it (stage 28's first
+  wormhole is seen only from behind on the way in). Stages 69-99 and 354-396 carry an unplayed pair at x +-37
+  (models present).
+- The worlds' own effects (Dolphin stills at play start, 2026-12-17: jungle, pot, colony, base and bonus by day match):
+  the space colony's dome shine is not darkened by the arm's shadow (a made picture can't read another yet); the
+  bonus stages' night, star flares and glass, the base's turning pool light and the jungle's bend in motion were not
+  compared with Dolphin; nor was the pot's sun flare (its depth probes are in; the sun was not caught in view), whose
+  cutscene fallback assumes 16:9. Stage 140's moving light can't be shown in Dolphin by the debug stage select
+- Ambient light by group: the volcano, base and bonus stages' background groups (6, 7) are hand-set background suns
+  and ambients in load_stage2.cpp, not read from the theme's light table; every other world uses the default group,
+  as the original (the colony's group 4 is a copy of it). No fog stage compared with Dolphin since the fog went onto
+  the groups' clock (2026-12-17)
+- From the Dolphin checks of 2026-12-17 (fidelity/audit.md picture checks, stages2.md): stage 195's READY fly-in frames
+  the stage differently from the original's; cutscene 10's star clouds (15th scene) are laid out differently and look
+  sharper than the original's, and its dialog box shrinks with the falling apes at ~4740
+- Game 2's flat stage mirrors (view/stage2_mirror.cpp, 2026-12-17): in. The stages with a mirror list are 133
+  (MIR_GEAR_RIVER_1), 159 (MIR_STAGE179_NEW), 195 (MIR0Z-MIR5Z), 354 (MIR_STAGE112_1) and 416 (MIR_STAGE179), each
+  group list the header's own entries; none has a reflection plane (header 0xC8), and none is in Story or Challenge
+  (133 is a Race course and 159 Bowling 2's lane, whose own mirrors are drawn there; the flat mirror is the main game's
+  only). 133's, 354's and 416's models are not in their stage files: nothing shows, as in the original. Left: on 159
+  (`--game 2 --stage 159`) ours shows the reflection (the city, the ball) and a glow over the lane, Dolphin shows
+  none: not depth, not the copied picture's alpha (255 in Dolphin's RAM copy); vertex alphas poked in Dolphin give
+  nothing up to about 0.22 and a film past it, which our blend doesn't reproduce (stages2.md has the numbers);
+  on 195 Dolphin has a pale glow under the ball at the play start that ours lacks (Dolphin's 159 shows the same
+  glow once its alpha is poked up, so likely the same cause); background objects wholly under the plane
+  (background.c's get_height_mirror_plane) are drawn in it; effect.c's mirror-pass checks aren't ported. Light
+  group 5 is a copy of group 0 loaded through the mirrored view, as the geometry is, so it lights the reflection as
+  the stage's own lights do (ours already uses those for things and balls); the reflection plane
+  (StageReflectionPlane: own place, anim group, draw mask, size) isn't read, as no stage has one.
+- Game 2's wavy mirror (rend_efc_mirror.c; g_init_rendefc_for_stage gives it to Bowling (game type 7) and Monkey
+  Boat (10) always, and in the main game to a stage with no header mirrors and dynamic parts (only 92, Bonus Wave's
+  table, which game 2's courses don't have) or stage 179 (in no course; with no dynamic parts it would draw nothing)).
+  Bowling 2's lane (stage 159) is in (wavy, 2026-12-17: SurfaceKind::wavy_mirror). Not compared with Dolphin on the
+  same bent lane: the special mode's lane picks differ between the two runs, so only the flat lane was matched.
+  Monkey Boat's water and reflection are in (boatwater, 2026-12-17; docs/fidelity/stages2.md): left out are the
+  grids' frustum test, moving only the grids near a camera or ball, and items in the reflection.
+- Stage 320's hand-drawn train shadows and 229's and 263's were not caught in Dolphin (15's and 348's
+  were, 2026-12-17). Stage 15's group 1 runs about 30 frames ahead of Dolphin's at the same HUD clock
 - The camera's teetering; the last ten seconds' music (track 0x29); no START sign in the fly-in
 
 ## Net
@@ -141,7 +199,27 @@ Small things, one line each, by area.
   shakes the person running the man with the ball, not the team's first person.
 - `scripts/capture.sh` runs 60 frames by default; the .png appears once the renderer writes `--capture`.
 
+- Free camera (src/view/free_camera.cpp, src/screens/free_camera_run.cpp): not at the title, the attract loop or the
+  menus' backdrops; not over View stage. Its flying speeds (12 and 70 units a second) and the pad's turn (150 degrees a
+  second) are first guesses, untried on a real pad or at 165 Hz. Things drawn by the game's own camera before it is
+  chosen (game 2's Shot overlays, the cutscene's `seen` camera that some background effects follow) still face the
+  game's camera.
+
 ## Party and menus
+
+- Story's save in a party (story_save.cpp: the leader's seed, the others adding the clears) has only been run alone,
+  not with a host and clients; netsoak doesn't do keep_story's part. The others' story.txt keeps their own score and
+  time: a seeded party's other players start Story's tally at 0.
+- Story's Watch story on the keys reads the play keys' Y (F); only the pad's Y and the mouse were driven in captures.
+
+- From the trailer2 captures (2026-12-10): the "Replay: NAME" tag overlaps "FLOOR 28" bottom left at 4:3, 5:4 and 16:10;
+  in a 9:16 window the HUD is tiny and its corner text overlaps; the replay tag names a different player each time the same
+  replay is played (Plum, then Bramble); `--gpu` with SDL_VIDEO_DRIVER=offscreen segfaults after the discs load on the RX 9070 XT;
+  the All stages list stays "0 of 10" with runs copied into a capture home under the current sim hash (check how bests are read).
+- Seen in trailer captures (2026-12-10), not confirmed by eye on full frames: game 1 attract's "Press Start" box is an empty white
+  box on its blink-off frames; attract speech bubbles show as empty white boxes before the banana picture pops in; SMB2 Story
+  stage select sometimes shows plain blue sky for the waterfall backdrop while the camera turns; the All stages turning
+  preview of a thin floor (SMB1 Floor 4) is a tiny sliver; the title says "Enter" in captures without --pad-type.
 
 - Game 1's screens not there yet (docs/fidelity/game1.md, "Menus and screens"): name entry's leftovers (game1.md 4:
   the title bars' left-to-right shading is 32 flat strips; on a wide window the bars stretch to the window but the
@@ -263,7 +341,6 @@ Small things, one line each, by area.
 
 ## Screens
 
-- HUD: the bomb's burning fuse and spark (3D models BOMB_FUSE and TIMER_FIRE over the picture; `draw_timer_bomb_fuse`).
 - HUD: practice's BEST SCORE line.
 - A course's results are plain words over a darkened stage (src/screens/stage_hud_end.cpp); the originals' monkeys, speeches, endings, play points and name entry aren't there. Game 2's Challenge courses play their ending cutscene instead (menus2.md 9.1); after it the staff roll, then game 2's name entry (no play points).
 - Falls (no lives, continues or GAME OVER, owner 2026-12-08): counted in PlayerScore (`falls`, `floor_falls`), shown where the lives were and in the course results; a retry counts as a fall, a herd of multi balls falls once. A rough floor (`rough_floor_falls`, 10) has the monkey sulk in the goal (the sad motion), game 1's or game 2's continue song and FALLS N under the goal; a rough course (three falls a floor, 20 at least, by anyone) has booing faces, the continue song and FALLS N in the results. Not built: game 2's continue scene itself (the box, the spotlight, its camera), a falls-per-floor list in the results (only totals), a capture of a whole course to its results (seen with the course cut to one floor, a throwaway build).
@@ -343,7 +420,11 @@ Party games > Monkey Race opens its page (src/world/race_menu.cpp, src/screens/r
 
 ## Rush and Race (src/world/rush.cpp, multi.cpp, src/screens/rush_hud.cpp, rush_show.cpp)
 
-Picked after the course (Original, Rush, Race); the leader's Rules page changes it for the next stage.
+Picked after the course (Original, Rush, Race). The leader's Game options change it at once: a stage in play starts again the new way; one already decided (or a bonus floor) plays out, and the next stage is the new way. Rush's points and Race's floors won are never added together: switching between them starts the course's standings again (Rush::scored).
+
+- The standings (rush_show.cpp) are the kit's wood: a plank a row, one for the columns' names, a wooden box per monkey with the
+  ranking's garden behind the monkeys (sunk into their scene). The board in play (rush_hud.cpp draw_line) is still the
+  ranking's mini bar tinted dark, not the wood; Monkey Race's results still have no backing (see Monkey Race).
 
 - Multi ball (Rules page: 3, 6 or 10 monkeys, triangle or chained train) is only in Rush and Race. The train's links aren't drawn; nothing stops a player's own balls passing through each other unless Balls bump is on.
 - Multi ball's lead monkey (lead_ball, world/step.cpp): the camera, the tilt, the minimap and a retry go by the first
@@ -378,16 +459,17 @@ turns. Missing or rough:
 - The club is drawn on every swing, not only from the tee as DRAW_CLUB does; its turns follow our motion indices
   (aim = backswing, wind-up = downswing), which may not be the original's order.
 - Game 2 goes from the last card straight to the prize-giving on hole 18's stage (golf_load_results_stage), whichever nine.
-  Alone over 18 holes the total ranks in this machine's records (records.cpp); out of them it goes to the menu (no
-  ranking screen). Alone over 9 holes or in match play (misc9): over par it goes white over a second and to the
+  Over 18 holes the totals rank in this machine's records and the round ends on the ranking (name_entry2_party.cpp). Alone over 9 holes or in match play (misc9): over par it goes white over a second and to the
   menu; at or under par the screen goes white, then hole 18's stage comes in from white with the monkey's ball over
   the start, camera 19 in front of it, song 0x44 and golf_draw_round_end's box (EVEN PAR / UNDER PAR and its three
   lines); A after two seconds goes white and to the menu (states 0x20000/0x40000). The box is common's
   menu_kiwaku (0x44) in nine slices, the lines font 3 squeezed, the monkey takes hudApeMotions' celebrations
   (ours picks by the step, not rand()), the name plate under it (misc13). EVEN PAR and over par were captured (polish14): the box, lines, EVEN PAR and the plate match golf_draw_round_end and golf_draw_name_plate's places, sizes, words and colours on a wide window; nothing changed. Over par the card is gone while it goes white (polish15); the original is in state 0x2000 then, which draws only golf_load_results_stage's (hole 18's) background, apes and effects, not its stage; since polish16 ours draws only the background and the apes then too (view.cpp golf_leaving2), with the last hole's background (all 18 holes have the golf one). `--end-at` on `--golf2 N` past hole 1 ends such a short round, player 1 one under.
 - Match play (golfSettings mode 1, two players hole by hole) and the 27-or-under bonus scene aren't there; stroke play only.
-- The hole-in-one replay is skipped. A holed ball now bobs, then flies off up spinning (sound 0x126) over the last 90
-  steps of its wait; the camera doesn't switch to look at it as the original's does.
+- The hole-in-one replay (game 1) plays alone and taking turns, not all at once (ours by design). Its BEHIND_BALL
+  quarter uses our flight camera's chase (no aim spring, golf_camera_behind_ball's r4); A's SoundIcsReq voice stop isn't
+  ported. A holed ball bobs, then flies off up spinning (sound 0x126) at golf_ball_holed's wait (540, 240, 240: a hole
+  in one and a par never fly in the hold) and the camera stays and looks at it.
 - Free look's bounds are a circle round the tee and cup, not the stage's bound sphere. Hole 5's distance along its path
   (golf_hole5_path_dist) isn't used. The cup height on the tee of holes 8, 15, 18 isn't the original's fixed number.
 - The ambient birds (0xC3 at random) aren't played; the gauge loop's pitch and pan are guesses at SoundDop and SoundPan.
@@ -398,8 +480,8 @@ turns. Missing or rough:
 
 - Game 2's results end in the prize-giving (commend_games.cpp) with bowl_camera_results' camera and the fireworks
   (view/commend_fireworks.cpp, mini_bowling_4.c): stepped by each machine from its own seed, so two machines see
-  different rockets. Alone, the score ranks in this machine's records (Normal, 9 pins, Special 1-3 tables); out of
-  them it goes to the menu, as there is no ranking screen. Strike mode and the challenge (types 18, 19) aren't there.
+  different rockets. The scores rank in this machine's records (Normal, 9 pins, Special 1-3 tables) and the game ends
+  on the ranking (name_entry2_party.cpp); with more than one player each types their own name at once. Strike mode and the challenge (types 18, 19) aren't there.
 - The roll banners sit 30 lower than the original's so their drop never crosses the card.
 - Taking turns back to all at once mid-game, and the 8-row end card, not looked at (the same code paths as what was).
 - Not seen at a UI scale other than 1: the power gauge grows as one about the bottom middle, the rest by corners or the middle.
@@ -453,11 +535,11 @@ the computer's turn, a rack won, the racks table and the results, two players at
 ## Scoreboards (boards, 2026-12-08)
 
 How it works: `src/world/replay.hpp` (a run alone kept as its start and its pads), `src/replays.cpp` (recording,
-the user folder's `replays/SIM/BOARD.last.rpl` and `.best.rpl`, sending, watching), `src/screens/page_boards.cpp`
+the user folder's `replays/STAGE/BOARD.last.rpl` and `.best.rpl`, sending, watching), `src/screens/page_boards.cpp`
 (Options > Leaderboards), `server/boards/` (the service, its checker `openmkb_replay`, install.py). Deployed 2026-12-09 on the dev VPS
 (owner OK): /openmkb-boards/ on our server, 127.0.0.1:8799 behind its nginx site
 (a file of its own, not a link), discs in /opt/openmkb-boards/discs, checker for sim 526b2cab5a1d35e5.
-Each build that changes the sim needs its checker installed (install.py) before its runs count. Captures never send (no
+Captures never send (no
 OPENMKB_BOARDS_URL), and scripted runs aren't kept as replays, so the first real check is a run played by hand.
 
 - Only runs alone are kept and ranked; a party's runs aren't (other balls and shared tilts change them).
@@ -478,7 +560,7 @@ OPENMKB_BOARDS_URL), and scripted runs aren't kept as replays, so the first real
   goal (a course's at its end). A real invader's pads aren't in the run, so a run they come into is let go whole,
   with that line. The boards' checker (`server/boards`, `install.py`) needs rebuilding for this build.
 - All stages (stagelist, 2026-12-09): `src/screens/page_stages.cpp` (three pages: courses and Story worlds, a
-  course's stages, a stage), `src/local_runs.cpp` (each board's ten best runs here, `replays/SIM/BOARD/SCORE.WHEN.rpl`,
+  course's stages, a stage), `src/local_runs.cpp` (each board's ten best runs here, `replays/STAGE/BOARD/SCORE.WHEN.rpl`,
   the score and time in the name so a table is read without opening files). The Play row sends the leader's
   `play_stage` command (any floor of any course, Story's too, as Practice); the step that takes it already steps the
   stage, so that step is the run's first, kept without the command (`run_played`). Replays carry Practice (magic 3: a
@@ -497,8 +579,35 @@ OPENMKB_BOARDS_URL), and scripted runs aren't kept as replays, so the first real
 - Not built: the friends filter, a board list from the service on the page (the party boards are a fixed list of the
   first rules), the original's NEW RECORD moment (the line is plain words).
 - The HTTP has the room service's 4 second limit: an hour-long course's replay may not get there on a slow line.
-- The server picks the checker by the replay's sim_hash; each build that changes src/world, src/stage, src/math,
-  src/formats or src/disc needs its checker installed (`install.py`) before its runs count.
+- Boards by epoch, not build (boardskeep, 2026-12-17). Before, runs were ranked per sim hash, so every build that
+  touched the world opened empty boards ("this build has no boards yet"). Now:
+  - **Stage hash** (`cmake/stage_files.cmake` says what is in and why, `cmake/stage_hash.cmake` makes it, generated
+    `stage_hash.hpp`): a hash of stage play alone, the sources a ranked run goes through from its RunStart to its end.
+    Menus, options, name entry, the ending and staff rolls, Story saves and tallies, play points, the podium, the
+    theatre, cutscenes, src/formats and the seven party games with no boards are out; so are the parts of world.hpp
+    between `// stage-hash: off` and `// stage-hash: on` (menu pages, World's fields for those). Comments, blank
+    lines, indents and spaces beside brackets, commas and operators don't count. A run now ends as game 1's ending,
+    a staff roll or a name entry starts (its time or score already made), so none of those is in a replay. The full
+    `sim_hash` stays for the netcode's same-build check. Over the history since sim hashes began, 278 sims were 180
+    stage hashes: stage play itself changes often while it is being worked on, which is why boards don't go by it.
+  - **Physics epoch** (`src/world/physics_epoch.hpp`, now 1): the boards are kept by board and epoch. All runs under
+    one epoch share a board for good, whichever build sent them. Only the owner bumps it, and only when ranked play
+    changes so much old and new can't stand together; a bump opens empty boards.
+  - **The service** keeps a checker per stage hash (`verifiers/STAGE/openmkb_replay`; the 0.1.0 one stays in
+    `verifiers/526b2cab5a1d35e5/`, `OLD_CHECKERS` in server.py giving its stage hash `0892f688895d0fd9` and epoch 1).
+    A replay (format 4) carries its stage hash and epoch after the sim hash; it is checked by a checker with its
+    stage hash (older formats: its sim's). With none installed yet it is held (`pending`), answered "submitted,
+    being checked" (the game shows "Submitted, being checked"), and checked and ranked once the checker comes
+    (install.py restarts the service; it also looks again every 5 minutes). The database moves itself on start:
+    runs of sim 526b2cab5a1d35e5 become epoch 1 runs on their boards.
+  - **Watching**: a replay plays here if its stage hash is this build's; if not, "That run was recorded on another
+    version of the physics". Format 3 replays (no stage hash) play if their build's stage play is this one's
+    (`src/world/replay_old.cpp`: of every old build, only main at 3b4ce89, sim fbed3a924680f8cb, has it).
+  - **Local runs** are kept under the stage hash. On start the game copies the folders of old builds that share
+    this build's stage play (`replays/SIM/`) into `replays/STAGE/`, never moving or deleting, and writes what it
+    copied to `replays/STAGE/gathered.txt` (`gather_old_runs`).
+  - Each new stage hash still needs its checker installed (`install.py`) before its runs are ranked; until then
+    they wait, nothing is lost and no board empties.
 
 ## Invasions
 
@@ -601,14 +710,38 @@ two courses, a grand prix, online.
   turns (fn_14_9A74) are the original's with the debug window's numbers. Ours or rough: the stage bump's
   bounce/friction (0.3/0.01), the water is the stage's 0x10 triangles plus boat_wave's sines (not the rebuilt wave
   triangles); the whirlpool's spirals ride the waves and the dip (src/view/boat_whirl.cpp: two added passes, one
-  colour a triangle), but the stage's own water isn't drawn sunk; a box drifts to the nearest boat (the original measures ball 0 every time, so always player 1's);
+  colour a triangle), and the water's grids sink with it (boat_water.cpp); a box drifts to the nearest boat (the original measures ball 0 every time, so always player 1's);
   the oars' and boats' spray and the whale's water column are drawn (src/view/boat_splash.cpp), the wakes too (src/view/boat_wake.cpp); no item bursts, bomb burst, submarine parts or item icon (boat_effect.c, boat_item.c's particles), no per-group stage draw rules; boats 5-8 start a row behind the original four, points for places 5-8 are
   ours. No time attack, replay, course cameras or the 3-player fourth view. Sound (g2sound): no item-box-appears, whirlpool or river (stream_se) sounds yet,
   no 1P checkpoint TIME BONUS. The ape rows (src/view/apes_poses.cpp); the computer's boats row side to side like
   a player's (the original's fn_14_11298 has them pull both oars). The push-off stroke (FORCE_FIRE) is the view's:
   the original pushes the boat off when that stroke's oar dips, ours pushes every boat at GO. The boat is BALL_COLOR with
   ball_colors on its parts 1/3/5 (no ball env map). HUD: the map's dots follow the boat, not its point on the course;
-  no lap mark picture (words), no GP points banner, no retire banner.
+  no GP points banner, no retire banner.
+- Boat against Dolphin (boat branch, 2026-12-17; Dolphin by menu_start_boat's pokes, scratch wavy/dolphin/boat.py,
+  Flower Garden Side alone; ours `--boat 1 --aspect 4:3`, the same moment is Dolphin's field less 284, the load):
+  done: each course its own laps (boatDefaultLaps 4, 2, 1, read from mkb2.main_loop.rel .data 0x65970; 1 to 50 on
+  the options page, which hides it on Water Dragon Route and in a grand prix, which rows the defaults); racing
+  alone the clock (boat_course.c: 80, 80, 70 s; a lap or a mark (boatCourse2/3Marks) adds 40, 25, 20, at most
+  600; home it stops; at 0 the race is over); the start is boat_ready's 3 s (the course's name from 0.5 s for
+  2.1 s, unfolding, wobbling, folding: fn_14_19A14) then boat_go's 3, 2, 1 in font 9 (fn_14_1A6EC) with GO 10
+  frames early, the beeps on each second's last frame; the HUD is boat_hud.c's: LAP in font 4 and n:laps in 0x78,
+  the lap plates (0xE25; alone the last five, else this lap's in a whole-width view), the clock (0xE15, font
+  0x6E), 1P (font 0x71) and the place (font 0x70, its colour), mph (0xE23, font 0x72, |vel|), the oar bars
+  (0xE2D/0xE32 frames, 0xE31/0xE33 fills from the middle, 224 wide), TIME BONUS (0xE22, 1.5, blinking) and FINAL
+  LAP over it alone, the lap's time popup only with more players; the race camera is fn_14_ED00's chase. Matched
+  in Dolphin at fields 600 and 1200 (clock 080/070, lap 00'09"26, 12 mph at both). Wire 108.
+  Ours or rough: the oar bar's fill comes from the stroke's timer, not kept between strokes (fn_14_1BF00's fall
+  after the other oar's stroke; its flags2 8 case not read), TIME BONUS beeps 0x270 on its first six blinks (fn_14_19DB0;
+  not listened to); the 0x3E1/0x3E5 bar-full sounds are behind the debug draw flag 0x80000 (drawFlags2, read 0
+  in Dolphin's race), so they stay out; the course name has its black border (textdraw_set_border; font style 2,
+  which goes to the sprite's sprno, is not read); the chase camera's turn toward
+  the side the boat drifted to (pathT1/T2 lines) and the stage ray under the eye are left out (the water height
+  only), the look height is 1 in split views too (the original's 0.7 when its viewport is half high: that is how
+  one machine splits its screen, which World doesn't know). The COM tags far ahead look like Dolphin's at field 1200
+  on all three courses (2026-12-17, boatwater); the near ones at the view's bottom edge weren't matched. Not
+  checked yet: the boats' and monkeys' look, the finish, results, sounds
+  beyond the start. The water is in (boat_water.cpp, 2026-12-17): blue with the white streaks on all three courses.
 - Shot (src/world/shot*.cpp, src/view/shot_view.cpp, src/stage/shot_data.cpp): the ride (the stage's 0x78 eye/look
   paths over 3 minutes), sights with the original's speed-up and push-apart, the gun (6 + 194, the 5-frame wait, the
   48-frame reload that B/L speeds up, hammering A for 50 more), lock-on, shots that fly 3 to 5 frames in the camera's
@@ -652,7 +785,13 @@ two courses, a grand prix, online.
   (bb_is_over_fence's shape is not ported); the pockets are rectangles over the stadium's real holes.
 - The pocket signs change with the draw (bb_signs_show). The computer plays bb_cpu.c's scripts through its side's
   pad (src/world/baseball_cpu.cpp); its batter's stance is one step (the original's lasts the lift-the-bat motion).
-- The wheel is drawn flat on the HUD, not the original's 3D disc in front of the camera; its fields aren't shuffled.
+- The draw (src/world/baseball_lot.cpp, view in baseball_view.cpp draw_baseball_wheel) is bb_intro.c's bb_lot_*
+  and bb_obj.c's bb_wheel_*: the shuffled fields, the arrow's turn and slow-down onto a field picked at the press
+  (fields 1-3 never come up, as in the original: the degrees are kept in a byte), the computer's stop 11 steps
+  after A is allowed, the camera's flight (bbLotEye/bbLotTarget from mkb2.baseball.rel) and the 30-step fades.
+  Left: ours waits at most 600 steps for anyone's A after the result (the original waits for A); the monkey in
+  the middle is the batter's ball (ball 1) and turns a little as it drops; the other balls are only hidden by the
+  view through the draw (the world keeps them on the field); the glass over the monkey is darker than Dolphin's.
 - No title, team draw, runners running, home-run and pocket cameras, ending show or podium; the monkey dome is
   missing too (the banana stadium always). The apes' motions (src/view/apes_poses.cpp) are picked from the world's
   phases, not bb_batter.c's steps.
@@ -660,16 +799,39 @@ two courses, a grand prix, online.
 - Sound: no title song (bbl_op), no night stadium song (bbl_n1), no results voices (87/88/83/84/90) or podium poses,
   no pause sounds; the crowds' left and right are heard as one, in the middle. The COM side has no monkey of its own.
 - Invaders: not read yet.
+- HUD: bb_hud.c and bb_sprite.c are ported (src/screens/baseball_hud*.cpp), English only. Left: the runs come in
+  60 steps apart, not as each runner reaches home (ours has no runners); the cup title
+  (0x2E), the monkey dome's name, the Japanese count and called game aren't; 3P to 8P plates are words (the disc has
+  1P, 2P and COM); A still skips a call after 30 steps (ours: the original's calls can't be skipped). The plate and
+  face show the batter's own monkey (the original: the side's team, picked in its menu; its COM side had GONGON
+  against 1P's AiAi). Ours has no teams: each person plays their monkey and the computer plays the empty seat's
+  (AiAi). A monkey of the computer's own is a choice for the owner (world: the seat's monkey).
+- Cameras (world: src/world/baseball.cpp step_camera). Ported: 0 behind the batter (the eye; see below), 2 the
+  title, 5 the change (0, 7.3, -23 turned up 0x48D, a cut), 8 the draw's flight. Not ported (ours follows the
+  ball from 4.5 back or keeps the batting view): 3 a strikeout (towards the pitcher), 4 and 13 an out (away from
+  the ball; closer), 6 a home run (turns after the ball), 7 a hit (bbPocketViews: the pocket it went into, 30
+  steps), 12, 14 and 16 the runners (none in ours), 10 the end from above the plate, 17 and 18 the line-up, 9
+  still. The change waits for A in the original (ours: 120 steps, or A after 30).
+- Batting camera: the eye (0, 2.6, 5) is the original's; ours looks at (0, 0.1, -10.5), 9.2 degrees down, the
+  original's rot.x is -0x6F8 (9.8 degrees). The batter stands in the box on the right of the plate as the camera
+  sees it; Dolphin's on the left.
 
 ## Monkey Tennis (game 2: src/world/tennis*.cpp, src/view/tennis_view.cpp, src/screens/tennis_hud.cpp)
 
 - The swing is automatic once a shot is pressed and the ball comes within 1.0 of the monkey; the original tests five
   racket points of the animated racket (tn_ball_hit_player), dives, volleys and the smash mark aren't in.
 - The toss is a made-up arc, not tn_ball_data.inc's keyed paths; the serve's frame 89 is step 59.
-- No intro walk, replays, umpire calls, close-up and circle cameras, cup, podium; tie-break ends don't change every
+- No replays, umpire calls, close-up and circle cameras, cup, podium; tie-break ends don't change every
   six points. Lob is X, which has no prompt token. The far side's balls are sometimes not drawn.
 - Sound: no score calls (love, fifteen, deuce, names), point/break/set point calls, body hits, dives, smash marks,
-  winner poses or results voices; the opening song (tns_op) isn't played before the match.
+  winner poses or results voices.
+- The court tour (tennis branch): the walkers turn at once (not tn_turn_step).
+- HUD (tennishud): tn_sprite.c's messages are in (src/screens/tennis_hud*.cpp), but not the replay's REPLAY (23,
+  no replays) or the cup's round (27, 28, no cup). With 3 or 4 a side the plates, points and boards show the
+  first two of each side (the original has 4 places); 5P to 8P show as COM. A cut short by A (ours) brings the
+  points up as the serve starts. Ours keeps GAME up through game_over before changing ends, and its games board
+  is on for game_over's 200 steps (the original waits for A). The computer's monkey is the seat's (AiAi against
+  1P's AiAi, where the original's COM was MeeMee in the sweep), so its plate says AIAI.
 
 ## Monkey Billiards 2, Bowling 2, Golf 2 (game 2), first pass (2026-12-08)
 
@@ -982,4 +1144,6 @@ mini_fight2_*.md, mini_pilot*.md, item_pilot.md.
 - partyqa3: game 1's Fight, Bowling, Billiards and Golf have no prize-giving (start_party_commend is game 2 only);
   the originals all end in mini_commend_init's podiums (Fight with its RESULT board over them). Target, Golf and
   Billiards sounds still follow only the first seat's player on a machine. Bowling's position phase ignores the
-  D-pad (as the original); the owner's "no input" report wasn't reproduced with two seats.
+  D-pad (as the original); a report of no input wasn't reproduced with two seats.
+- Game 1's replay banner under the attract rankings is missing: ranking_screen.c u_show_some_ranking_sprite at 2160 ("RANKING" and the replay's floor, replay_banner_sprite_main/draw, replay_banner_format_floor; closed at 90 and on Start). Game 2's is in (screens/replay_banner2.cpp). Found by audit10.
+- Game 1's party ranking (mini_ranking.c) is in for Bowling, Normal and Challenge (ranking1: world/name_entry1_party.cpp, screens/party_ranking1_screen.cpp, records_party1.cpp). Still missing: Target's (6-8), Golf's (11) and Race's time attack (0-5, its best-lap sixth row) tables on screen and their place checks (the tables and the disc's defaults are kept already); option.c's ranking pages (Options > Ranking's game 1 party pages, with the arrows); Challenge's "PTNS" icon pair not checked against Dolphin; the stick's 52/15 thresholds guessed onto our 60. docs/fidelity/party-finishes.md ranking1.

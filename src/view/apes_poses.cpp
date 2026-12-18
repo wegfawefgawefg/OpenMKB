@@ -170,6 +170,10 @@ static void pose_baseball(Ape& ape, const ApeCharacter& files, const World& worl
         ape_ask(ape, files, bball, index == 0 ? 1 : 0, index == 0 ? 4 : 0);
         return;
     }
+    if (bb.phase == BaseballPhase::wheel && index == baseball_batter) {
+        ape_ask(ape, files, bball, 1, 4); // decomp2: bb_lot_ball_init: bb_set_motion(7, 1, 4)
+        return;
+    }
     if (index == baseball_ball) {
         // the pitcher in the ball. decomp2: bb_ball.c: 5 the throw, then by speed
         int motion = 0;
@@ -237,8 +241,13 @@ static void pose_tennis(Ape& ape, const ApeCharacter& files, const World& world,
     const float speed = length(ball.vel);
     int motion = 0, variant = 1; // waitSteps
     const bool won = tn.winner == player.team;
+    if (player.pose == pose_walk_on || player.pose == pose_stand) {
+        // decomp2: tn_act.c introWalkSteps, introStandSteps
+        ape_ask(ape, files, tennis, 0, player.pose == pose_walk_on ? 3 : 1);
+        return;
+    }
     if (tn.phase == TennisPhase::point_over || tn.phase == TennisPhase::game_over ||
-        tn.phase == TennisPhase::results) {
+        tn.phase >= TennisPhase::results) {
         motion = 0;
         variant = won ? 6 : 8; // win1Steps, lose1Steps
     } else if (tn.phase == TennisPhase::serve && index == tn.server) {

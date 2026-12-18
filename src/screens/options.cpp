@@ -234,22 +234,22 @@ const char* option_words(const World& world, Option option) {
     case Option::course_mode:
         switch (world.rush.next) {
         case CourseMode::original:
-            return "Everyone to the goal, from the next stage";
+            return "Everyone reaches the goal; the stage restarts";
         case CourseMode::rush:
-            return "Best time, retry all you like, from the next stage";
+            return "Retry as often as you like; the stage restarts";
         case CourseMode::race:
-            return "First through the goal wins, from the next stage";
+            return "First through the goal wins; the stage restarts";
         }
         return "";
     case Option::multi_ball:
-        return "Many monkeys on one stick; the stage starts again";
+        return "Many monkeys on one stick; the stage restarts";
     case Option::glove:
         return world.glove_toy == glove_each_picks ? "Each player picks it on their Monkey page"
                                                    : "{accept} punches the other balls";
     case Option::bumping:
-        return "Balls knock each other about";
+        return "Balls knock each other around";
     case Option::fall_out:
-        return world.party_fall_out == FallOut::fast ? "Everyone is back after a third of FALL OUT"
+        return world.party_fall_out == FallOut::fast ? "Back in after a third of FALL OUT"
                                                      : "Everyone watches the whole FALL OUT";
     case Option::invasions:
         return "Strangers may invade your games";
@@ -270,7 +270,7 @@ const char* option_words(const World& world, Option option) {
     case Option::bowling_rule:
         return "Ten pins; nine, a different one missing each frame; or Strike: twenty frames of one ball";
     case Option::baseball_innings:
-        return "Innings to play; level after them, extra innings";
+        return "Innings to play; a tie goes to extra innings";
     case Option::baseball_mercy:
         return "Ten runs ahead ends it early";
     case Option::baseball_level:
@@ -335,11 +335,11 @@ const char* option_words(const World& world, Option option) {
         return world.soccer_rules.teams ? "Everyone on one team, from the next match"
                                         : "Players split into two teams, from the next match";
     case Option::race_laps:
-        return "How many times round the track";
+        return "How many laps of the track";
     case Option::race_computers:
-        return "The computer races where nobody is";
+        return "The computer fills the empty places";
     case Option::race_handicap:
-        return "Who is behind rolls a little faster";
+        return "Players behind roll a little faster";
     case Option::race_items:
         return "Item boxes on the track";
     case Option::boat_mode:
@@ -348,17 +348,17 @@ const char* option_words(const World& world, Option option) {
     case Option::boat_course:
         return "Where to row";
     case Option::boat_laps:
-        return "Times round; Water Dragon Route goes one way";
+        return "How many laps of this course";
     case Option::boat_computers:
-        return "The computer rows where nobody is, up to 8 boats";
+        return "The computer fills the empty boats, up to 8";
     case Option::boat_items:
         return "Item boxes float down the course";
     case Option::boat_catch_up:
-        return "Who is behind rows a little harder";
+        return "Players behind row a little harder";
     case Option::shot_course:
         return "Where the ride goes";
     case Option::shot_reload:
-        return "The gun fills itself when it is empty; else {cancel}";
+        return "The gun reloads itself when empty; otherwise {cancel}";
     case Option::shot_items:
         return "Shot things drop power-ups";
     case Option::count:

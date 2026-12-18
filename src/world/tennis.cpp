@@ -4,6 +4,7 @@
 #include "world/tennis.hpp"
 
 #include "math/mtx.hpp"
+#include "stage/game_data.hpp"
 #include "world/step.hpp"
 #include "world/commend_games.hpp"
 #include "world/target.hpp"
@@ -11,11 +12,11 @@
 #include <algorithm>
 #include <cstring>
 
-static constexpr int intro_steps = 150;
 static constexpr int point_steps = 150;
 static constexpr int game_steps = 200;
 static constexpr int change_steps = 120;
-static constexpr int results_wait_steps = 120;
+static constexpr int results_wait_steps = 300; // decomp2: tn_seq_result step 1
+static constexpr int leave_steps = 60;
 static constexpr int results_steps = 60 * 40;
 static constexpr int skip_steps = 45; // A shortens it after this
 static constexpr float camera_distance = 29.5f;
@@ -109,10 +110,14 @@ void start_tennis(World& world) {
     }
     tennis.server = 0;
     tennis.winner = 0xFF;
-    tennis.call = TennisCall::play;
+    tennis.call = TennisCall::none;
     place_for_point(world);
-    go_to(tennis, TennisPhase::intro);
-    add_tennis_cue(world, TennisCue::call, static_cast<int>(TennisCall::play));
+    // decomp2: tn_camera_init
+    tennis.camera = TennisCamera::play;
+    tennis.fov = 16.400055f;
+    tennis.up = {0, 1, 0};
+    go_to(tennis, TennisPhase::tour);
+    start_tennis_tour(world);
 }
 
 // the next of a side to serve
@@ -195,7 +200,7 @@ void tennis_point(World& world, int team, TennisCall call) {
     go_to(tennis, TennisPhase::point_over);
 }
 
-static bool anyone_pressed(const World& world) {
+bool tennis_anyone_pressed(const World& world) {
     for (int i = 0; i < max_players; ++i) {
         const Player& who = world.players[i];
         if (plays(who) && (who.input.held & button_a) && !(who.last_input.held & button_a)) {
@@ -206,11 +211,11 @@ static bool anyone_pressed(const World& world) {
 }
 
 static bool done(const Tennis& tennis, int steps, const World& world) {
-    return tennis.steps > steps || (tennis.steps > skip_steps && anyone_pressed(world));
+    return tennis.steps > steps || (tennis.steps > skip_steps && tennis_anyone_pressed(world));
 }
 
 // the court camera: above the near baseline, drifting after the ball and the players. decomp2: tn_camera.c PLAY
-static void step_camera(World& world) {
+void step_tennis_play_camera(World& world) {
     Tennis& tennis = world.tennis;
     tennis.follow = std::min(tennis.follow + 0.02f, 1.0f);
     Vec3 sum = world.balls[tennis_most].pos;
@@ -235,17 +240,27 @@ static void step_camera(World& world) {
     tennis.eye = target + camera_way * far;
 }
 
-void step_tennis(World& world) {
+void step_tennis(World& world, GameData& data) {
     Tennis& tennis = world.tennis;
     tennis.steps = std::min(tennis.steps + 1, 1 << 29);
+    // the sequence, then the camera, then the monkeys, as the original's frame (decomp2: aspect1.c, tn_match_main)
     switch (tennis.phase) {
+    case TennisPhase::tour:
+        step_tennis_tour(world, tennis_walk(data));
+        step_tennis_camera(world);
+        step_tennis_intro_players(world);
+        return;
+    case TennisPhase::tour_end:
+        step_tennis_tour_end(world);
+        step_tennis_camera(world);
+        step_tennis_intro_players(world);
+        return;
     case TennisPhase::intro:
+        step_tennis_match_start(world);
+        step_tennis_camera(world);
+        step_tennis_intro_players(world);
         step_tennis_players(world);
-        if (done(tennis, intro_steps, world)) {
-            place_for_point(world);
-            go_to(tennis, TennisPhase::serve);
-        }
-        break;
+        return;
     case TennisPhase::serve:
         step_tennis_players(world);
         step_serve(world);
@@ -296,6 +311,11 @@ void step_tennis(World& world) {
         if (tennis.steps > results_steps ||
             (tennis.steps > results_wait_steps && (world.players[world.leader].input.held & button_a) &&
              !(world.players[world.leader].last_input.held & button_a))) {
+            go_to(tennis, TennisPhase::leave);
+        }
+        break;
+    case TennisPhase::leave:
+        if (tennis.steps >= leave_steps) {
             if (!start_party_commend(world)) {
                 go_to_menu(world);
             }
@@ -303,12 +323,13 @@ void step_tennis(World& world) {
         }
         break;
     }
-    step_camera(world);
+    step_tennis_camera(world);
 }
 
 bool tennis_is_sound(const World& world) {
     const Tennis& t = world.tennis;
-    bool sound = t.phase <= TennisPhase::results && t.call <= TennisCall::tie_break && t.hitter < tennis_most &&
+    bool sound = t.phase <= TennisPhase::leave && t.call <= TennisCall::tie_break &&
+                 t.camera <= TennisCamera::still && t.seq_step <= 10 && t.walk_side <= 1 && t.fade_out <= 1 && t.hitter < tennis_most &&
                  t.hit_team <= 1 && t.server < tennis_most && t.serve_side <= 1 && t.serving_team <= 1 &&
                  t.toss_shot <= shot_serve && t.ends_swapped <= 1 && t.count <= tennis_most &&
                  t.team_count[0] <= tennis_side_most && t.team_count[1] <= tennis_side_most &&
@@ -316,7 +337,8 @@ bool tennis_is_sound(const World& world) {
                  world.tennis_rules.court < 3 && world.tennis_rules.games < 5 && world.tennis_rules.sets < 3 &&
                  world.tennis_rules.level < 5 && world.tennis_rules.doubles <= 1 && world.tennis_rules.tie_break <= 1;
     for (const TennisPlayer& one : t.players) {
-        sound = sound && one.team <= 1 && one.player <= tennis_computer && one.shot <= shot_serve;
+        sound = sound && one.team <= 1 && one.player <= tennis_computer && one.shot <= shot_serve && one.intro <= 3 &&
+                one.pose <= pose_stand;
     }
     return sound;
 }

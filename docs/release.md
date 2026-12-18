@@ -78,10 +78,7 @@ with `--from-png`.
 1920x1080`), as WebP up to 200 KB, each with a 640-wide `-t` thumbnail. No logos of SEGA, Amusement Vision or the
 games as our own branding (the title screen shows them, so it isn't used), no tracking.
 
-Putting it up (the owner, once): make a scoped Cloudflare token for Pages and save `CLOUDFLARE_ACCOUNT_ID` and
-`CLOUDFLARE_API_TOKEN` in `~/.config/cloudflare/openmkb.env`; make the project once with
-`npx wrangler pages project create openmkb --production-branch main`; then `scripts/site.sh publish` asks and
-uploads. Static Pages only, never Workers.
+Putting it up: the site lives on the public repo's `gh-pages` branch (GitHub Pages, as OpenPCrash's), at https://wegfawefgawefg.github.io/OpenMKB/. `scripts/site.sh build`, then commit `build-site/` (plus a `.nojekyll`) as `gh-pages` and push. 0.1.0 (2026-12-09) went up this way; a Cloudflare Pages copy was tried and removed.
 
 ## Putting a build up
 
@@ -102,7 +99,7 @@ links, private projects' names, swearing, the owner quoted word for word) and an
 disc. Docs say what the owner asked for in plain words, never his own words. Read that list, commit under the usual name with a plain message, and push. Only when the
 owner asks. `site/shots/` goes along (pictures of the game running, as the site shows them).
 
-The zips go on that repo's Releases page, never on the site: Cloudflare Pages takes files up to 25 MiB.
+The zips go on that repo's Releases page, never on the site.
 
 ## Bug reports
 

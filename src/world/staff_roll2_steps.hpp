@@ -4,6 +4,7 @@
 
 // the original's u_play_sound_0 number, for this player
 void roll2_sound(World& world, int player, int param);
+void roll2_row(World& world, int player, int row); // decomp2: SoundReq, a row of the table
 // decomp2: fn_2_17788's mode 0: a taken banana's swell and shrink
 void roll2_swell(float& scale, int t);
 

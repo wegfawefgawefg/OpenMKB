@@ -73,7 +73,7 @@ struct EndingAim {
     std::uint8_t eye_actor, eye_joint;   // unk1C, unk1E
     std::uint8_t look_actor, look_joint; // unk44, unk46
     std::uint8_t cuts;  // the camera is placed afresh when this changes (camera->subState = 0)
-    std::uint8_t drag;  // 1: the eye's velocity slows 0.99 a step
+    std::uint8_t drag;  // 1: a held eye is eased to (unk0 1), and its velocity slows 0.99 a step
     // a straight glide the view works out from what only it knows (the camera, a joint), from
     // `glide_at` (Ending::steps) over `glide_steps`: ending_glide_*
     std::uint16_t glide_at;

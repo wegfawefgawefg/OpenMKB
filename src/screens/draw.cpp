@@ -341,6 +341,7 @@ void draw_quad(Canvas& canvas, Bitmap bitmap, const Part& part, float left, floa
         }
     }
     sprite.colour = look.colour;
+    sprite.colour.a *= canvas.fade;
     sprite.add = look.add;
     sprite.blend = look.blend;
     sprite.anchor = canvas.anchor;

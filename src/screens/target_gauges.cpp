@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 static constexpr float to_mph = 134.2198f; // from a step's way
 
@@ -27,19 +28,17 @@ static void draw_altimeter(Canvas& canvas, const World& world, int player, float
     draw_bitmap(canvas, target_bitmap(world, bmp_tgt_altimeter), {.x = 40, .y = 292});
     for (const float y : {297.0f, 368.0f, 439.0f}) {
         draw_bitmap(canvas, target_bitmap(world, bmp_tgt_altimeter_bar),
-                    {.x = 16, .y = y, .scale_x = 3, .scale_y = 0.25f,
-                     .add = {1, 1, 1, 0}});
+                    {.x = 16, .y = y, .scale_x = 3, .scale_y = 0.25f});
     }
+    // above the top, the height blinks there in its place
     const float marker = std::max(-4.0f, 141 - 0.705f * height);
-    char text[16] = "200";
-    Look top = {.x = 16, .y = 287, .add = {1, 1, 1, 0}};
-    if (marker <= -4) {
-        std::snprintf(text, sizeof text, "%3d", to_int(height));
-        top.add = to_int(steps) / 8 % 2 ? rgb(255, 160, 80, 0) : rgb(255, 255, 255, 0);
+    if (marker > -4) {
+        draw_text(canvas, Font::target_altitude_num, "200", {.x = 16, .y = 287});
+    } else if (to_int(steps) / 8 % 2) {
+        draw_text(canvas, Font::target_altitude_num, std::to_string(to_int(height)), {.x = 16, .y = 287});
     }
-    draw_text(canvas, Font::target_altitude_num, text, top);
-    draw_text(canvas, Font::target_altitude_num, "100", {.x = 16, .y = 358, .add = {1, 1, 1, 0}});
-    draw_text(canvas, Font::target_altitude_num, "0", {.x = 32, .y = 429, .add = {1, 1, 1, 0}});
+    draw_text(canvas, Font::target_altitude_num, "100", {.x = 16, .y = 358});
+    draw_text(canvas, Font::target_altitude_num, "0", {.x = 32, .y = 429});
 
     const Bitmap capsules[] = {target_bitmap(world, bmp_tgt_altimeter_capsule_r), target_bitmap(world, bmp_tgt_altimeter_capsule_b),
                                           target_bitmap(world, bmp_tgt_altimeter_capsule_y), target_bitmap(world, bmp_tgt_altimeter_capsule_g)};

@@ -11,7 +11,6 @@ void settings_apply(State& state) {
     options.vsync = settings.vsync;
     options.msaa = settings.msaa;
     options.render_scale = settings.render_scale;
-    options.chunky = settings.chunky_textures;
     options.box43 = settings.aspect_43;
     renderer_set_options(state.renderer, options);
     // by Bus
@@ -23,7 +22,7 @@ void settings_apply(State& state) {
 static void leave(State& state, Ui& ui) {
     if (ui_back(ui)) {
         settings_save(state.settings);
-        close_page(state);
+        back_page(state);
     }
     ui_end(ui);
 }
@@ -32,11 +31,35 @@ static std::string percent(float value) {
     return std::to_string(static_cast<int>(std::lround(value * 100))) + "%";
 }
 
+// the next of `choices` (rising) from `now` the way `step` says; a number of its own from the settings file
+// stays till stepped off, and goes to the next one the way it was pushed
+static int step_choice(const int* choices, int count, int now, int step) {
+    int at = 0;
+    while (at < count && choices[at] < now) {
+        at += 1;
+    }
+    const bool between = at == count || choices[at] != now;
+    at = between && step < 0 ? at - 1 : between ? at : at + step;
+    return choices[(at + count) % count];
+}
+
+// a line under the rows about the picked one
+static void about(const Ui& ui, std::string& note, const char* text) {
+    if (ui_picked(ui)) {
+        note = text;
+    }
+}
+
+static constexpr float note_room = 28;
+
 void settings_page(State& state, Ui& ui) {
     ui.icons = true;
-    ui_begin(ui, "Options", 6);
+    ui_begin(ui, "Settings", 7);
     if (ui_row(ui, "Video", true, Icon::video)) {
         open_page(state, Page::video);
+    }
+    if (ui_row(ui, "Camera", true, Icon::find)) {
+        open_page(state, Page::camera);
     }
     if (ui_row(ui, "Sound", true, Icon::sound)) {
         open_page(state, Page::sound);
@@ -44,76 +67,58 @@ void settings_page(State& state, Ui& ui) {
     if (ui_row(ui, "Controls", true, Icon::controls)) {
         open_page(state, Page::controls);
     }
+    if (ui_row(ui, "Views", true, Icon::players)) {
+        open_page(state, Page::views);
+    }
     if (ui_row(ui, "Enhancements", true, Icon::enhancements)) {
         open_page(state, Page::enhancements);
     }
-    if (ui_row(ui, "Leaderboards", true, Icon::leaderboards)) {
-        open_page(state, Page::boards);
+    if (ui_row(ui, "Back", true, Icon::menu)) {
+        settings_save(state.settings);
+        back_page(state);
     }
     leave(state, ui);
 }
 
 void video_page(State& state, Ui& ui) {
     Settings& settings = state.settings;
-    ui_begin(ui, "Video", 9, 480);
+    ui.note = note_room;
+    ui_begin(ui, "Video", 8, 480);
+    std::string note;
     bool fullscreen = state.fullscreen;
     if (ui_toggle(ui, "Fullscreen", fullscreen)) {
         set_fullscreen(state, fullscreen);
     }
-    // the picture as the original's, in the 4:3 box with bars, or over the whole window
+    about(ui, note, "The whole screen, or a window");
+    // the 3D's pixels: a part of the window's, or the GameCube's own (render_scale_gamecube)
     bool changed = false;
+    const std::string resolution =
+        settings.render_scale == render_scale_gamecube ? "Original (GameCube)" : std::to_string(settings.render_scale) + "%";
+    if (const int step = ui_value(ui, "Resolution", resolution)) {
+        static constexpr int scales[8] = {render_scale_gamecube, 50, 75, 100, 125, 150, 175, 200};
+        settings.render_scale = step_choice(scales, 8, settings.render_scale, step);
+        changed = true;
+    }
+    about(ui, note, settings.render_scale == render_scale_gamecube
+                        ? "The 3D drawn at the GameCube's 640x448, then scaled up"
+                        : "The 3D drawn at this much of the window's resolution");
+    // the picture as the original's, in the 4:3 box with bars, or over the whole window
     if (ui_value(ui, "Aspect", settings.aspect_43 ? "4:3" : "Wide") != 0) {
         settings.aspect_43 = !settings.aspect_43;
         changed = true;
     }
-    auto fov = static_cast<float>(settings.fov);
-    if (ui_slider(ui, "Field of view", fov, 92, 130, 2, std::to_string(settings.fov))) {
-        settings.fov = static_cast<int>(fov);
-    }
-    auto distance = static_cast<float>(settings.camera_distance);
-    if (ui_slider(ui, "Camera distance", distance, 100, 300, 10, std::to_string(settings.camera_distance) + "%")) {
-        settings.camera_distance = static_cast<int>(distance);
-    }
-    // small live views of the others, in the corners
-    const char* const friends = settings.friends_views == 0 ? "Off" : settings.friends_views == 1 ? "1" : "3";
-    if (const int step = ui_value(ui, "Friends' views", friends)) {
-        static constexpr int choices[3] = {0, 1, 3};
-        const int at = settings.friends_views == 0 ? 0 : settings.friends_views == 1 ? 1 : 2;
-        settings.friends_views = choices[(at + step + 3) % 3];
-    }
-    // decomp2: the options' SEPARATE (three) and the wide screen's two side by side
-    if (ui_value(ui, "Two views", settings.split_two == 1 ? "Side by side" : "Stacked") != 0) {
-        settings.split_two = 1 - settings.split_two;
-    }
-    static constexpr const char* threes[4] = {"1st wide", "2nd wide", "3rd wide", "Quarters"};
-    if (const int step = ui_value(ui, "Three views", threes[std::clamp(settings.split_three, 0, 3)])) {
-        settings.split_three = (std::clamp(settings.split_three, 0, 3) + step + 4) % 4;
-    }
+    about(ui, note, settings.aspect_43 ? "The original's 4:3 picture, with bars at the sides" : "The picture fills the window");
     changed |= ui_toggle(ui, "V-sync", settings.vsync);
-    // a number of its own from the settings file stays till stepped off
     const std::string cap = settings.frame_cap == 0 ? "Off" : std::to_string(settings.frame_cap);
     if (const int step = ui_value(ui, "Frame cap", cap)) {
         static constexpr int caps[7] = {0, 60, 120, 144, 165, 240, 360};
-        int at = 0;
-        while (at < 7 && caps[at] < settings.frame_cap) {
-            at += 1;
-        }
-        // a number between two goes to the next one in the way it was pushed
-        const bool between = at == 7 || caps[at] != settings.frame_cap;
-        at = between && step < 0 ? at - 1 : between ? at : at + step;
-        settings.frame_cap = caps[(at + 7) % 7];
+        settings.frame_cap = step_choice(caps, 7, settings.frame_cap, step);
     }
-    ui_toggle(ui, "Show FPS", settings.show_fps);
+    about(ui, note, "Frames a second at most");
     const char* const edges = settings.msaa == 1 ? "Off" : settings.msaa == 2 ? "2x" : settings.msaa == 4 ? "4x" : "8x";
     if (const int step = ui_value(ui, "Smooth edges", edges)) {
         static constexpr int choices[4] = {1, 2, 4, 8};
-        int at = settings.msaa == 1 ? 0 : settings.msaa == 2 ? 1 : settings.msaa == 4 ? 2 : 3;
-        at = (at + step + 4) % 4;
-        settings.msaa = choices[at];
-        changed = true;
-    }
-    if (ui_value(ui, "Textures", settings.chunky_textures ? "Chunky" : "Smooth") != 0) {
-        settings.chunky_textures = !settings.chunky_textures;
+        settings.msaa = step_choice(choices, 4, settings.msaa, step);
         changed = true;
     }
     // the menus would move under the mouse that drags it: it takes when let go
@@ -123,19 +128,72 @@ void video_page(State& state, Ui& ui) {
     if (ui.list.drag != ui.row - 1) {
         settings.ui_scale = size;
     }
+    about(ui, note, "The size of the menus and the HUD");
     // on a wide window, how far out the HUD's corner pieces go: 0 in the 4:3 box, 100 the sides
     auto hud_width = static_cast<float>(settings.hud_width);
     if (ui_slider(ui, "HUD width", hud_width, 0, 100, 10, std::to_string(settings.hud_width) + "%")) {
         settings.hud_width = static_cast<int>(std::lround(hud_width));
     }
-    float scale = static_cast<float>(settings.render_scale) / 100;
-    if (ui_slider(ui, "Resolution", scale, 0.5f, 2, 0.25f, percent(scale))) {
-        settings.render_scale = static_cast<int>(std::lround(scale * 100));
-        changed = true;
-    }
+    about(ui, note, "On a wide window, how far out the HUD's corners go");
+    ui_toggle(ui, "Show FPS", settings.show_fps);
+    about(ui, note, "The frame rate in a corner");
     if (changed) {
         settings_apply(state);
     }
+    ui_note(ui, note);
+    leave(state, ui);
+}
+
+void camera_page(State& state, Ui& ui) {
+    Settings& settings = state.settings;
+    ui.note = note_room;
+    ui_begin(ui, "Camera", 5, 480);
+    std::string note;
+    auto fov = static_cast<float>(settings.fov);
+    if (ui_slider(ui, "Field of view", fov, 92, 130, 2, std::to_string(settings.fov))) {
+        settings.fov = static_cast<int>(fov);
+    }
+    about(ui, note, "Degrees across a wide view, 92 the original's");
+    auto distance = static_cast<float>(settings.camera_distance);
+    if (ui_slider(ui, "Camera distance", distance, 100, 300, 10, std::to_string(settings.camera_distance) + "%")) {
+        settings.camera_distance = static_cast<int>(distance);
+    }
+    about(ui, note, "How far behind the ball, 100% the original's");
+    char text[32];
+    std::snprintf(text, sizeof text, "%.2f", static_cast<double>(settings.look_sensitivity));
+    ui_slider(ui, "Camera speed", settings.look_sensitivity, 0.02f, 0.4f, 0.02f, text);
+    about(ui, note, "How fast the mouse turns the camera");
+    ui_toggle(ui, "Invert camera", settings.look_invert);
+    about(ui, note, "Up turns the camera down");
+    ui_toggle(ui, "Right stick camera", settings.right_stick_camera);
+    about(ui, note, "A controller's right stick turns the camera");
+    ui_note(ui, note);
+    leave(state, ui);
+}
+
+void views_page(State& state, Ui& ui) {
+    Settings& settings = state.settings;
+    ui.note = note_room;
+    ui_begin(ui, "Views", 3, 480);
+    std::string note;
+    // small live views of the others, in the corners
+    const char* const friends = settings.friends_views == 0 ? "Off" : settings.friends_views == 1 ? "1" : "3";
+    if (const int step = ui_value(ui, "Friends' views", friends)) {
+        static constexpr int choices[3] = {0, 1, 3};
+        settings.friends_views = step_choice(choices, 3, settings.friends_views, step);
+    }
+    about(ui, note, "Small live views of friends' games in the corners");
+    // decomp2: the options' SEPARATE (three) and the wide screen's two side by side
+    if (ui_value(ui, "Two views", settings.split_two == 1 ? "Side by side" : "Stacked") != 0) {
+        settings.split_two = 1 - settings.split_two;
+    }
+    about(ui, note, "Two players on this machine: the screen split across or down");
+    static constexpr const char* threes[4] = {"1st wide", "2nd wide", "3rd wide", "Quarters"};
+    if (const int step = ui_value(ui, "Three views", threes[std::clamp(settings.split_three, 0, 3)])) {
+        settings.split_three = (std::clamp(settings.split_three, 0, 3) + step + 4) % 4;
+    }
+    about(ui, note, "Three players on this machine: one view wide, or four quarters");
+    ui_note(ui, note);
     leave(state, ui);
 }
 
@@ -158,32 +216,52 @@ void sound_page(State& state, Ui& ui) {
 
 void controls_page(State& state, Ui& ui) {
     Settings& settings = state.settings;
-    ui_begin(ui, "Controls", 9, 480);
+    ui.note = note_room;
+    ui_begin(ui, "Controls", 8, 480);
+    std::string note;
     if (ui_row(ui, "Stick")) {
         open_page(state, Page::stick);
     }
+    about(ui, note, "Dead zone, full tilt and curve");
     if (ui_row(ui, "Controller buttons")) {
         open_page(state, Page::pad_buttons);
     }
+    about(ui, note, "The buttons for play and the free camera");
     if (ui_row(ui, "Keys")) {
         open_page(state, Page::keys);
     }
+    about(ui, note, "The keys for play and the free camera");
+    static const char* const modes[] = {"Off", "Tilt", "Bowling ball", "Camera", "Flick"};
+    static const char* const mode_notes[] = {
+        "The mouse doesn't roll the ball", "The mouse is a stick that stays where it's left",
+        "Every swipe pushes the ball", "The mouse turns the camera, the keys roll the ball",
+        "Drag and let go: the ball is pushed that way"};
+    const int mode = static_cast<int>(settings.mouse_mode);
+    if (const int by = ui_value(ui, "Mouse", modes[mode]); by != 0) {
+        settings.mouse_mode = static_cast<MouseMode>((mode + by + 5) % 5);
+        state.devices.mouse = {0, 0};
+        state.devices.mouse_steers = false;
+    }
+    about(ui, note, mode_notes[static_cast<int>(settings.mouse_mode)]);
     float speed = settings.mouse_sensitivity * 250;
     if (ui_slider(ui, "Mouse speed", speed, 0.1f, 4, 0.1f, percent(speed))) {
         settings.mouse_sensitivity = speed / 250;
     }
-    char text[32];
-    std::snprintf(text, sizeof text, "%.2f", static_cast<double>(settings.look_sensitivity));
-    ui_slider(ui, "Camera speed", settings.look_sensitivity, 0.02f, 0.4f, 0.02f, text);
-    ui_toggle(ui, "Invert camera", settings.look_invert);
+    about(ui, note, "How far the mouse tilts or pushes");
     if (ui_value(ui, "Mouse cursor", settings.system_cursor ? "System" : "Game") != 0) {
         settings.system_cursor = !settings.system_cursor;
     }
-    ui_toggle(ui, "Nintendo: A accepts", settings.nintendo_accept_right);
+    about(ui, note, "The game's pointer in the menus, or the system's");
     ui_toggle(ui, "Rumble", settings.rumble);
+    ui_toggle(ui, "Nintendo: A accepts", settings.nintendo_accept_right);
+    about(ui, note, "On a Nintendo controller, A (the right button) takes");
+    char text[32];
     std::snprintf(text, sizeof text, "%.2f s", static_cast<double>(settings.key_ramp_seconds));
     ui_slider(ui, "Key tilt time", settings.key_ramp_seconds, 0, 0.5f, 0.02f, text);
+    about(ui, note, "How long a held key takes to tilt all the way");
     ui_slider(ui, "Walk key tilt", settings.key_walk_tilt, 0.1f, 0.9f, 0.1f, percent(settings.key_walk_tilt));
+    about(ui, note, "How far the stage tilts while the walk key is held");
+    ui_note(ui, note);
     leave(state, ui);
 }
 
@@ -258,14 +336,6 @@ void enhancements_page(State& state, Ui& ui) {
     if (const int by = ui_value(ui, "Fall out alone", falls[fall]); by != 0) {
         settings.fall_out = static_cast<FallOut>((fall + by + 3) % 3);
     }
-    static const char* const modes[] = {"Off", "Tilt", "Bowling ball", "Camera", "Flick"};
-    const int mode = static_cast<int>(settings.mouse_mode);
-    if (const int by = ui_value(ui, "Mouse", modes[mode]); by != 0) {
-        settings.mouse_mode = static_cast<MouseMode>((mode + by + 5) % 5);
-        state.devices.mouse = {0, 0};
-        state.devices.mouse_steers = false;
-    }
-    ui_toggle(ui, "Right stick camera", settings.right_stick_camera);
     // leading, everyone's: nobody waits on a scene the leader skipped
     ui_toggle(ui, "Cutscenes", settings.cutscenes);
     ui_toggle(ui, "8-way gate", stick.gate);
@@ -280,6 +350,8 @@ void enhancements_page(State& state, Ui& ui) {
 }
 
 static const char* const button_words[bound_count] = {"A", "B", "X", "Y", "Z", "L", "R", "Start", "Quick retry"};
+static const char* const free_words[free_bind_count] = {"Free camera",    "Free cam up", "Free cam down", "Free cam fast",
+                                                        "Free cam reset", "Hide HUD",    "Hold the scene"};
 
 // the button's or key's picture; a pad's as the first pad has it, Nintendo layout and all
 static std::string binding_name(const Settings& settings, PadKind kind, int number, bool pad) {
@@ -296,17 +368,27 @@ void bindings_page(State& state, Ui& ui, bool pad) {
     static const char* const ways[4] = {"Up", "Down", "Left", "Right"};
     Bindings& bind = state.settings.bindings;
     const PadKind kind = first_pad_kind(state.devices);
-    // what each row sets
-    std::vector<std::pair<std::string, int*>> rows;
+    // what each row sets; a new one swaps only within its group (play, or the free camera, which has the
+    // play keys to itself while it's on)
+    struct BindRow {
+        std::string label;
+        int* bound;
+        int group;
+    };
+    std::vector<BindRow> rows;
     if (!pad) {
         for (int i = 0; i < 4; ++i) {
-            rows.push_back({ways[i], &bind.key_stick_wasd[static_cast<std::size_t>(i)]});
+            rows.push_back({ways[i], &bind.key_stick_wasd[static_cast<std::size_t>(i)], 0});
         }
-        rows.push_back({"Walk", &bind.key_walk});
+        rows.push_back({"Walk", &bind.key_walk, 0});
     }
     for (int i = 0; i < bound_count; ++i) {
         rows.push_back({button_words[i], pad ? &bind.pad_button[static_cast<std::size_t>(i)]
-                                             : &bind.key[static_cast<std::size_t>(i)]});
+                                             : &bind.key[static_cast<std::size_t>(i)], 0});
+    }
+    for (int i = 0; i < free_bind_count; ++i) {
+        rows.push_back({free_words[i], pad ? &bind.free_pad[static_cast<std::size_t>(i)]
+                                           : &bind.free_key[static_cast<std::size_t>(i)], 1});
     }
 
     // the new one
@@ -328,10 +410,11 @@ void bindings_page(State& state, Ui& ui, bool pad) {
             // as stored: a Nintendo pad's face buttons swapped back
             const int taken = pad ? pad_button_to_store(state.settings, kind, pressed) : pressed;
             // one that had it already takes this one's old one
-            int& bound = *rows[static_cast<std::size_t>(at)].second;
-            for (const auto& [label, other] : rows) {
-                if (other != &bound && *other == taken) {
-                    *other = bound;
+            const BindRow& row = rows[static_cast<std::size_t>(at)];
+            int& bound = *row.bound;
+            for (const BindRow& other : rows) {
+                if (other.group == row.group && other.bound != &bound && *other.bound == taken) {
+                    *other.bound = bound;
                 }
             }
             bound = taken;
@@ -347,7 +430,7 @@ void bindings_page(State& state, Ui& ui, bool pad) {
     ui_begin(quiet, pad ? "Controller buttons" : "Keys", 9);
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const bool this_one = waiting && static_cast<int>(i) == at;
-        const int change = ui_value(quiet, rows[i].first, this_one ? "Press..." : binding_name(state.settings, kind, *rows[i].second, pad));
+        const int change = ui_value(quiet, rows[i].label, this_one ? "Press..." : binding_name(state.settings, kind, *rows[i].bound, pad));
         if (change != 0 && quiet.in.accept + quiet.in.clicked > 0) {
             waiting = true;
         }
@@ -356,10 +439,13 @@ void bindings_page(State& state, Ui& ui, bool pad) {
         const Bindings fresh;
         if (pad) {
             bind.pad_button = fresh.pad_button;
+            bind.free_pad = fresh.free_pad;
         } else {
             const std::array<int, bound_count> buttons = bind.pad_button;
+            const std::array<int, free_bind_count> free_buttons = bind.free_pad;
             bind = fresh;
             bind.pad_button = buttons;
+            bind.free_pad = free_buttons;
         }
     }
     if (waiting) {

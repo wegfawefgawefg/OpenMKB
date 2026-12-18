@@ -314,7 +314,7 @@ static Control token_control(const Canvas& canvas, int seat, std::string_view na
     static constexpr std::pair<std::string_view, Action> actions[] = {
         {"accept", Action::accept}, {"back", Action::back},           {"pause", Action::pause},
         {"retry", Action::retry},   {"move", Action::move},           {"spin_left", Action::spin_left},
-        {"spin_right", Action::spin_right}, {"look", Action::look},
+        {"spin_right", Action::spin_right}, {"look", Action::look},     {"watch", Action::watch},
     };
     for (const auto& [word, action] : actions) {
         if (name == word && canvas.prompts) {

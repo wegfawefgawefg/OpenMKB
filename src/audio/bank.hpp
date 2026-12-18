@@ -59,10 +59,20 @@ struct SoundRow {
     int volume = 0; // added to its volume
 };
 
+// Game 2 plays its party games' jingles (game 1's pairs of sounds panned left and right) as songs, one
+// file a side: these are the two sides of one, unpacked. decomp2: sound_1E660
+struct Jingle {
+    int id = 0;    // the left sound of game 1's pair it stands in for
+    int track = 0; // game 2's song
+    float volume = 1;
+    BankSample left, right;
+};
+
 struct GameSounds {
     Disc disc;
     std::vector<SoundRow> rows;
     std::vector<Bank> banks;
+    std::vector<Jingle> jingles; // game 2's
     std::atomic<bool> loaded{false}; // the worker is done with it; nothing plays before
 };
 

@@ -113,7 +113,8 @@ void draw_target_results(Canvas& canvas, const World& world, float steps) {
     const int rows = count > 1 ? (count + 1) / 2 : 1;
     const float size = rows > 3 ? 0.82f : 1;
     const float left = count > 1 ? 320 - 240 * size : 200;
-    const float top = 278 - 52 * size * static_cast<float>(rows);
+    // the original's 190 for one or two, 160 for three or four; more (ours) centre their rows the same way
+    const float top = count <= 2 ? 190 : count <= 4 ? 160 : 278 - 52 * size * static_cast<float>(rows);
     canvas.group_x = 320; // the cards grow about the middle as one
     canvas.group_y = 240;
     for (int i = 0; i < count; ++i) {
@@ -136,7 +137,7 @@ void draw_target_results(Canvas& canvas, const World& world, float steps) {
         face.scale_y *= 0.325f;
         draw_bitmap(canvas, monkey_face(monkey, i == 0 && part >= 1), face);
         draw_bitmap(canvas, target_bitmap(world, bmp_tgt_mainscore_moji), at(103, 25));
-        draw_player_badge(canvas, BadgeFamily::big, player, world.players[player].ball_colour, at(8, 8));
+        draw_player_badge(canvas, BadgeFamily::big, player, world.players[player].ball_colour, at(44, 66));
         std::snprintf(text, sizeof text, "%5d",
                       static_cast<int>(static_cast<float>(score) * part));
         draw_text(canvas, Font::target_score_num, text, at(130, 47));

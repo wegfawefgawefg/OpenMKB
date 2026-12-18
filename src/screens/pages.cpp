@@ -1,5 +1,6 @@
 #include "invade.hpp"
 #include "party.hpp"
+#include "screens/free_camera_run.hpp"
 #include "screens/theme.hpp"
 #include "state.hpp"
 #include "world/options.hpp"
@@ -16,7 +17,7 @@ static void use_up_presses(UiInput& in) {
 void open_page(State& state, Page page) {
     use_up_presses(state.ui);
     state.pages.open.push_back({page, {}, state.pages.seconds, false});
-    if (page == Page::monkey) {
+    if (page == Page::monkey || page == Page::music) {
         state.pages.row_walk = 0;
     }
     if (page == Page::quit) {
@@ -38,6 +39,7 @@ void close_page(State& state) {
     if (!state.pages.open.empty()) {
         if (keeps(state.pages.open.back().page)) {
             state.pages.closed.push_back(state.pages.open.back());
+            state.pages.closed.back().leaving_at = -1;
         }
         state.pages.open.pop_back();
     }
@@ -48,6 +50,17 @@ void close_page(State& state) {
     state.pages.rebinding = false;
     state.pages.just_bound = 0;
     state.let_go = true;
+}
+
+// decomp2: sel_ngc_rel_3.c: B on a screen plays 0x6B and leaves after 15 steps, its rows going out over 12
+void back_page(State& state) {
+    if (state.pages.open.empty() || front_theme(state) != Theme::two) {
+        close_page(state);
+        return;
+    }
+    use_up_presses(state.ui);
+    OpenPage& open = state.pages.open.back();
+    open.leaving_at = open.leaving_at < 0 ? state.pages.seconds : open.leaving_at;
 }
 
 void switch_page(State& state, Page page) {
@@ -126,7 +139,7 @@ static MenuPage game_page(Screen screen) {
 
 // the rows, as ours by design; drawn and moved as game 2's (pause_menu.cpp)
 static void pause_page(State& state, Ui& ui, float seconds) {
-    enum Row { go_on, retry, view, start_over, skip, nudge, to_stages_row, exit_game, watch, monkey, party, rules, options, howto, quit };
+    enum Row { go_on, retry, view, free_view, start_over, skip, nudge, to_stages_row, exit_game, watch, monkey, party, rules, settings, howto, quit };
     const bool playing = state.world.screen != Screen::menu;
     const bool leads = leading_seat(state) >= 0;
     std::vector<PauseRow> rows;
@@ -135,7 +148,13 @@ static void pause_page(State& state, Ui& ui, float seconds) {
         rows.push_back({std::move(label), usable, exit});
         ids.push_back(id);
     };
+    // the main thing, then the frequent, then the rare; the way out last
     add(go_on, "Continue");
+    // a party game: the leader starts it over with the same rules, as the originals' Race and Bowling's
+    // challenge did. The retry button doesn't: it would start it over for everyone
+    if (game_page(state.world.screen) == state.world.menu.page) {
+        add(start_over, "Retry", leads);
+    }
     // as a quick retry: alone a fall, in a party your own ball back to the start
     if (state.world.screen == Screen::stage && state.world.end == StageEnd::none) {
         add(retry, "Retry {retry}");
@@ -145,16 +164,15 @@ static void pause_page(State& state, Ui& ui, float seconds) {
     if (state.world.screen == Screen::stage) {
         add(view, "View stage");
     }
+    // this machine's own camera, flown anywhere: alone at any time, in a party while no ball of ours plays
+    if (playing && free_camera_allowed(state)) {
+        add(free_view, "Free camera");
+    }
     // game 2's how-to pages for what is being played, after View stage as there (decomp2: pause_menu.c
     // u_pause_menu_load_how_to_play)
     const int howto_type = howto_game_type(state);
     if (howto_type >= 0) {
         add(howto, "How to play");
-    }
-    // a party game: the leader starts it over with the same rules, as the originals' Race and Bowling's
-    // challenge did. The retry button doesn't: it would start it over for everyone
-    if (game_page(state.world.screen) == state.world.menu.page) {
-        add(start_over, "Retry", leads);
     }
     const bool skippable = state.world.screen == Screen::stage && tries_freely(state.world) &&
                            state.world.end == StageEnd::none;
@@ -164,6 +182,15 @@ static void pause_page(State& state, Ui& ui, float seconds) {
     } else if (skippable) {
         add(nudge, "Vote to skip");
     }
+    // no ball and no turn, following the others; Play again from the next stage, round or hole
+    const bool watching = watching_here(state);
+    if (playing && !invader_here(state) && (watching || others_play_there(state))) {
+        add(watch, watching ? "Play" : "Watch");
+    }
+    add(monkey, "Monkey");
+    add(party, "Party");
+    add(rules, "Rules");
+    add(settings, "Settings");
     // Practice's and Story's go back to their stages through white, the rest to the menus through
     // black (decomp: the pause menu's Stage select and Exit game)
     const bool to_stages = state.world.screen == Screen::stage &&
@@ -174,17 +201,7 @@ static void pause_page(State& state, Ui& ui, float seconds) {
     // as the originals' Exit game: out of play to the main menu, never out of the program
     if (playing) {
         add(exit_game, "Exit game", leads, PauseExit::black);
-    }
-    // no ball and no turn, following the others; Play again from the next stage, round or hole
-    const bool watching = watching_here(state);
-    if (playing && !invader_here(state) && (watching || others_play_there(state))) {
-        add(watch, watching ? "Play" : "Watch");
-    }
-    add(monkey, "Monkey");
-    add(party, "Party");
-    add(rules, "Game options");
-    add(options, "Options");
-    if (!playing) {
+    } else {
         add(quit, "Quit the game"); // only from the menus: in play, Exit game goes back to them first
     }
 
@@ -203,6 +220,9 @@ static void pause_page(State& state, Ui& ui, float seconds) {
     case view:
         open_page(state, Page::overview);
         start_overview(state.view.overview);
+        break;
+    case free_view:
+        open_free_camera(state, true);
         break;
     case start_over:
         send_as_leader(state, {CommandKind::to_menu, 0, 0});
@@ -238,7 +258,7 @@ static void pause_page(State& state, Ui& ui, float seconds) {
     case rules:
         open_page(state, Page::game_options);
         break;
-    case options:
+    case settings:
         open_page(state, Page::settings);
         break;
     case howto:
@@ -341,6 +361,12 @@ static void run_page(State& state, Ui& ui, Page page, float seconds) {
     case Page::video:
         video_page(state, ui);
         break;
+    case Page::camera:
+        camera_page(state, ui);
+        break;
+    case Page::views:
+        views_page(state, ui);
+        break;
     case Page::sound:
         sound_page(state, ui);
         break;
@@ -374,6 +400,9 @@ static void run_page(State& state, Ui& ui, Page page, float seconds) {
     case Page::theatre:
         theatre_page(state, ui);
         break;
+    case Page::music:
+        music_page(state, ui, seconds);
+        break;
     case Page::howto:
         howto_page(state, ui, seconds);
         break;
@@ -405,6 +434,8 @@ static float page_slide(Page page, float steps, bool from_left) {
     case Page::stage_list:
     case Page::stage_board:
     case Page::video:
+    case Page::camera:
+    case Page::views:
     case Page::sound:
     case Page::controls:
     case Page::stick:
@@ -412,6 +443,7 @@ static float page_slide(Page page, float steps, bool from_left) {
     case Page::keys:
     case Page::enhancements:
     case Page::theatre:
+    case Page::music:
         return option_slide(steps, from_left);
     default:
         return 0;
@@ -429,6 +461,13 @@ void run_pages(State& state, Canvas& canvas, float seconds) {
     }
     if (state.ui.forward) {
         reopen_page(state);
+    }
+    // a page going back, gone once its 15 steps are up
+    if (pages.open.back().leaving_at >= 0 && (pages.seconds - pages.open.back().leaving_at) * 60 >= 15) {
+        close_page(state);
+        if (pages.open.empty()) {
+            return;
+        }
     }
     const Page page = pages.open.back().page;
     if (state.ui.start && start_closes(state, page)) {
@@ -449,7 +488,7 @@ void run_pages(State& state, Canvas& canvas, float seconds) {
 
     // over the game, dimmed, or the menus' garden
     const bool over_game = state.world.screen != Screen::menu && pages.open.front().page != Page::title;
-    if (over_game && (page == Page::video || page == Page::overview)) {
+    if (over_game && (page == Page::video || page == Page::camera || page == Page::overview)) {
         // as it will look; the stage, clear
     } else if (over_game) {
         draw_dim(canvas, 0.45f);
@@ -457,12 +496,17 @@ void run_pages(State& state, Canvas& canvas, float seconds) {
         draw_menu_backdrop(canvas, state.backdrop, pages.seconds);
         draw_dim(canvas, 0.35f);
     }
-    canvas.look2 = front_theme(state) == Theme::two;
+    canvas.look2 = page == Page::music ? music_look2(state) : front_theme(state) == Theme::two;
     // a page may open another while it runs, which moves the list: it works on a copy
     const std::size_t at = pages.open.size() - 1;
     UiList list = pages.open[at].list;
-    Ui ui{canvas, state.audio, state.ui, list, state.settings.monkeys[0]};
-    ui.wood = over_game && page == Page::video ? 0.35f : 1;
+    // going back, it takes nothing more
+    const float leaving_at = pages.open[at].leaving_at;
+    const UiInput none;
+    Ui ui{canvas, state.audio, leaving_at >= 0 ? none : state.ui, list, state.settings.monkeys[0]};
+    ui.wood = over_game && (page == Page::video || page == Page::camera) ? 0.35f : 1;
+    ui.steps = canvas.look2 ? (pages.seconds - pages.open[at].shown_at) * 60 : -1;
+    ui.leaving = canvas.look2 && leaving_at >= 0 ? (pages.seconds - leaving_at) * 60 : -1;
     if (!canvas.look2) {
         canvas.shift_x = page_slide(page, (pages.seconds - pages.open[at].shown_at) * 60, pages.open[at].from_left);
     }

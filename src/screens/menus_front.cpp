@@ -2,6 +2,8 @@
 
 #include "screens/pages.hpp"
 #include "screens/ui.hpp"
+#include "screens/practice_menu.hpp"
+#include "world/course.hpp"
 #include "world/step.hpp"
 
 #include <array>
@@ -15,16 +17,19 @@ static constexpr float logo_x = front_plank_left + logo_column / 2;
 static constexpr float items_left = front_plank_left + logo_column;
 static constexpr float items_width = front_plank_width - logo_column;
 static constexpr float main_pitch = items_width / 5; // game 2's five
-static constexpr float main_rows[2] = {176, 300};
-static constexpr float main_disc = 70;       // across, resting
+// game 1's courses, their Extras, game 2's, theirs: an Extra under its course, a little smaller
+static constexpr float main_rows[4] = {140, 200, 278, 338};
+static constexpr float main_disc = 62, main_extra_disc = 52; // across, resting
 static constexpr float party_pitch = items_width / 6;
 static constexpr float party_rows[3] = {146, 230, 314};
 static constexpr float party_disc = 60;
 static constexpr float logo_box = 76; // a logo fits in this square, resting
 
 // the first page's small planks: a word each
-static constexpr const char* small_words[6] = {"Party", "Monkey", "Options", "Invade", "Stages", "Theatre"};
-static constexpr Icon small_icons[6] = {}; // words only, as the originals' menus
+static constexpr int small_planks = 7;
+static constexpr const char* small_words[small_planks] = {"Party",   "Monkey", "Stages",  "Invade",
+                                                         "Theatre", "Music",  "Settings"};
+static constexpr Icon small_icons[small_planks] = {}; // words only, as the originals' menus
 static constexpr float small_icon = 26, small_icon_gap = 6, small_edge = 10, small_gap = 12;
 static constexpr float small_row = 600; // they fit in this, all together
 
@@ -45,10 +50,10 @@ ItemPlace item_place_front(MenuPage page, int item, int count) {
         }
         // each plank as wide as its icon and word, side by side in the middle
         const int small = count - first_party;
-        float widths[6] = {};
+        float widths[small_planks] = {};
         float total = small_gap * static_cast<float>(small - 1);
         for (int i = 0; i < small; ++i) {
-            const auto at = static_cast<std::size_t>(i % 6);
+            const auto at = static_cast<std::size_t>(i % small_planks);
             const float room = small_icons[at] == Icon::none ? 0 : small_icon + small_icon_gap;
             widths[i] = text_width(Font::text, small_words[at]) + room + 2 * small_edge;
             total += widths[i];
@@ -61,11 +66,11 @@ ItemPlace item_place_front(MenuPage page, int item, int count) {
         const float half = widths[item - first_party] * fit / 2;
         return {left + half, 346, half, 26};
     }
-    case MenuPage::main:
-        if (item < main_first2) {
-                return {column_x(main_pitch, item, main_first2, 5), main_rows[0], main_pitch / 2, main_disc / 2 + 6};
-        }
-        return {column_x(main_pitch, item - main_first2, 5, 5), main_rows[1], main_pitch / 2, main_disc / 2 + 6};
+    case MenuPage::main: {
+        const int row = main_row(item);
+        return {column_x(main_pitch, 0, 5, 5) + main_pitch / 2 * static_cast<float>(main_column(item)), main_rows[row],
+                main_pitch / 2, (row % 2 == 0 ? main_disc : main_extra_disc) / 2 + 4};
+    }
     case MenuPage::party_games:
         return {column_x(party_pitch, item % 6, 6, 6), party_rows[item / 6], party_pitch / 2, party_disc / 2 + 4};
     default:
@@ -109,18 +114,22 @@ static const char* party_name(int item) {
 std::string item_words_front(const World& world) {
     static const char* const first[] = {"Roll through the floors of both games", "Race, fight, target and more",
                                         "Play with friends online or here", "Pick your monkey and ball",
-                                        "Video, sound and controls", "", "Any stage of both games, and its best times",
-                                        "Watch any scene of either game"};
-    static const char* const main[main_items] = {
-        "Beginner: 10 floors", "Advanced: 30 floors", "Expert: 50 floors", "Master: 10 floors",
-        "Story: ten worlds of ten stages",
-        "Beginner: 10 stages", "Advanced: 30 stages", "Expert: 50 stages",  "Master: 10 stages"};
+                                        "Any stage of both games, best times and leaderboards", "",
+                                        "Watch any scene of either game", "Listen to both games' songs",
+                                        "Video, sound and controls"};
     const int item = world.menu.cursor;
     switch (world.menu.page) {
     case MenuPage::first:
         return item < static_cast<int>(std::size(first)) ? first[item] : "";
-    case MenuPage::main:
-        return std::string(item < main_first2 ? "SMB1, " : "SMB2, ") + main[item % main_items];
+    case MenuPage::main: {
+        if (item == main_story) {
+            return "SMB2, Story: 10 worlds of 10 stages";
+        }
+        // game 1 counts floors, game 2 stages, as their discs do
+        const Course course = main_course(item);
+        return std::string(item < main_first2 ? "SMB1, " : "SMB2, ") + practice_course_name(course) + ": " +
+               std::to_string(course_floors(course).size()) + (item < main_first2 ? " floors" : " stages");
+    }
     case MenuPage::party_games: {
         const std::string name = std::string(party_name(item)) + (item < party_first2 ? ", SMB1" : ", SMB2");
         return menu_ready(MenuPage::party_games, item) ? name : name + ": not in yet";
@@ -150,8 +159,8 @@ static void draw_game_logo(Canvas& canvas, bool two, float y, float lift, float 
 
 void draw_page_front(Canvas& canvas, const World& world, float shown, const float* logo_lift) {
     if (world.menu.page == MenuPage::main) {
-        draw_game_logo(canvas, false, main_rows[0], logo_lift[0], shown);
-        draw_game_logo(canvas, true, main_rows[1], logo_lift[1], shown);
+        draw_game_logo(canvas, false, (main_rows[0] + main_rows[1]) / 2, logo_lift[0], shown);
+        draw_game_logo(canvas, true, (main_rows[2] + main_rows[3]) / 2, logo_lift[1], shown);
     } else if (world.menu.page == MenuPage::party_games) {
         draw_game_logo(canvas, false, party_rows[0], logo_lift[0], shown);
         draw_game_logo(canvas, true, (party_rows[1] + party_rows[2]) / 2, logo_lift[1], shown);
@@ -182,8 +191,8 @@ static void draw_first(Canvas& canvas, const ItemLook& item, const World& world,
         draw_wood(canvas, item.x - half, item.y - 24, 2 * half, 48);
         const bool picked = item.scale > 0.95f;
         // an icon, then the word, the two in the middle together
-        const char* const word = small_words[(index - first_party) % 6];
-        const Icon icon = small_icons[(index - first_party) % 6];
+        const char* const word = small_words[(index - first_party) % small_planks];
+        const Icon icon = small_icons[(index - first_party) % small_planks];
         const float scale = picked ? 1.0f : 0.9f;
         const float room = icon == Icon::none ? 0 : small_icon + small_icon_gap;
         const float words_width = std::min(text_width(Font::text, word) * scale, 2 * half - 2 * small_edge - room);
@@ -210,41 +219,59 @@ static void draw_first(Canvas& canvas, const ItemLook& item, const World& world,
                bmp_sel_playmode, {258, 384, 128, 48});
 }
 
-static void draw_course(Canvas& canvas, const ItemLook& item, int index) {
-    static constexpr Bitmap discs[main_items] = {bmp_sel_normal_level_be_e, bmp_sel_normal_level_ad_e,
-                                                 bmp_sel_normal_level_ex_e, bmp_sel_normal_level_ex_e, bmp2_sel_coin,
-                                                 bmp2_sel_beginner,         bmp2_sel_advanced,
-                                                 bmp2_sel_expert,           bmp2_sel_master};
-    // game 1's discs are 136 across, game 2's 144; Story's coin is 128, with its sign under it
-    const float across = index < main_first2 ? 136 : 144;
-    const float s = main_disc / across * item.scale;
-    Look look = centred(item.x, item.y, s, item.colour);
-    look.add = item.add;
-    if (index == main_master) {
-        // game 1 has no Master disc: its plate with its own Master label, as its course window's button
-        const float k = main_disc / 79 * item.scale;
-        Look plate = centred(item.x, item.y, 0.5f * k, item.colour); // as wide as a disc
-        plate.add = item.add;
-        draw_bitmap(canvas, bmp_sel_plate, plate);
-        plate.scale_x = plate.scale_y = 0.45f * k;
-        draw_bitmap(canvas, bmp_sel_kiwaku_ma_e, plate);
-        return;
-    }
-    draw_bitmap(canvas, discs[index], look);
-    if (index != main_story) {
-        return;
-    }
-    // AiAi on the coin, and what it is
-    const float k = main_disc / 92 * item.scale; // to the sizes it was first laid out at
-    look.scale_x = look.scale_y = 0.6f * k;
-    look.y -= 6 * k;
-    draw_bitmap(canvas, bmp2_sel_aiai, look);
-    const float y = item.y + 34 * k;
+static float main_item_disc(int index) {
+    return main_row(index) % 2 == 0 ? main_disc : main_extra_disc;
+}
+
+// game 2's sign on the lower part of a coin or disc, `drop` down, with a word on it
+static void draw_sign(Canvas& canvas, const ItemLook& item, float disc, float drop, const char* word) {
+    const float k = disc / 92 * item.scale; // to the sizes it was first laid out at
+    const float y = item.y + drop * k;
     draw_bitmap(canvas, bmp2_sel_sign, {.x = item.x, .y = y, .align = Align::centre, .scale_x = 0.5f * k,
                                         .scale_y = 0.5f * k, .colour = item.colour});
     Colour words = ui_picked2;
     words.a = item.colour.a;
-    draw_words_fit(canvas, "Story", item.x, y - 1, Align::centre, words, 0.62f * k, 80 * k);
+    draw_words_fit(canvas, word, item.x, y - 1, Align::centre, words, 0.62f * k, 80 * k);
+}
+
+static void draw_course(Canvas& canvas, const ItemLook& item, int index) {
+    static constexpr Bitmap discs[main_items] = {
+        bmp_sel_normal_level_be_e, bmp_sel_normal_level_ad_e, bmp_sel_normal_level_ex_e, bmp_sel_kiwaku_ma_e,
+        bmp_sel_kiwaku_be_eex,     bmp_sel_kiwaku_ad_eex,     bmp_sel_kiwaku_ex_eex,     bmp2_sel_coin,
+        bmp2_sel_beginner,         bmp2_sel_advanced,         bmp2_sel_expert,           bmp2_sel_master,
+        bmp2_sel_beginner,         bmp2_sel_advanced,         bmp2_sel_expert,           bmp2_sel_master};
+    const float disc = main_item_disc(index);
+    // game 1's discs are 136 across, game 2's 144; Story's coin is 128, with its sign under it
+    const float across = index < main_first2 ? 136 : 144;
+    const float s = disc / across * item.scale;
+    Look look = centred(item.x, item.y, s, item.colour);
+    look.add = item.add;
+    if (index == main_master || main_row(index) == 1) {
+        // game 1 has no Master or Extra discs: its plate with the course's own label, as its course
+        // window's buttons (BEGINNER EXTRA and so on)
+        const float k = disc / 79 * item.scale;
+        Look plate = centred(item.x, item.y, 0.5f * k, item.colour); // as wide as a disc
+        plate.add = item.add;
+        draw_bitmap(canvas, bmp_sel_plate, plate);
+        plate.scale_x = plate.scale_y = 0.45f * k;
+        draw_bitmap(canvas, discs[index], plate);
+        return;
+    }
+    draw_bitmap(canvas, discs[index], look);
+    if (main_row(index) == 3) {
+        // game 2 has no Extra discs: its course's, the sign over its stage count
+        draw_sign(canvas, item, disc, 22, "Extra");
+        return;
+    }
+    if (index != main_story) {
+        return;
+    }
+    // AiAi on the coin, and what it is
+    const float k = disc / 92 * item.scale; // to the sizes it was first laid out at
+    look.scale_x = look.scale_y = 0.6f * k;
+    look.y -= 6 * k;
+    draw_bitmap(canvas, bmp2_sel_aiai, look);
+    draw_sign(canvas, item, disc, 34, "Story");
 }
 
 static void draw_party_game(Canvas& canvas, const ItemLook& item, const World& world, int index) {
@@ -287,7 +314,7 @@ static void draw_wreath(Canvas& canvas, const ItemLook& item, float size) {
 void draw_item_front(Canvas& canvas, const ItemLook& item, const World& world, int index) {
     if (world.menu.cursor == index && world.menu.page != MenuPage::first) {
         // a little wider than the disc; grown, it may lie over the neighbours
-        const float disc = world.menu.page == MenuPage::main ? main_disc : party_disc;
+        const float disc = world.menu.page == MenuPage::main ? main_item_disc(index) : party_disc;
         draw_wreath(canvas, item, 1.24f * disc / 160);
     }
     switch (world.menu.page) {

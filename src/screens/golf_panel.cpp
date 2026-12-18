@@ -1,5 +1,6 @@
 // The shot panel, bottom left: the monkey's face, the club and the power bar.
-// decomp: golf_draw_shot_panel, golf_draw_shot_panel_slide, golf_draw_shot_panel_leave
+// decomp: golf_draw_shot_panel, golf_draw_shot_panel_slide, golf_draw_shot_panel_leave,
+// golf_draw_shot_type_picker
 #include "screens/golf_hud.hpp"
 #include "render/sprite_frame.hpp"
 #include "screens/ui.hpp"
@@ -71,11 +72,14 @@ void draw_shot_panel(Canvas& canvas, const World& world, int player) {
     draw_bitmap(canvas, bmp_glf_face_base, {.x = px(76), .y = py(382 + dy), .colour = white});
     draw_bitmap(canvas, power_words[club], {.x = px(158), .y = py(431 + dy), .colour = white});
     draw_golf_tag(canvas, world, player, px(103), py(388 + dy), 1, alpha);
-    // the bar: the club's colours as far as the power, and a banana every 14
+    // the bar: the club's colours as far as the power, and a banana every 14; while aiming, the
+    // club's whole bar and no bananas (decomp: golf_draw_shot_type_picker)
     const Picture fill = find_picture(canvas, power_bars[club]);
-    const float power = std::clamp(golfer.power, 0.0f, 1.0f);
-    if (fill.width > 0 && power > 0) {
-        const float w = static_cast<float>(fill.width) * power;
+    const bool aiming = golfer.state == GolferState::aim;
+    const float power = aiming ? 0 : std::clamp(golfer.power, 0.0f, 1.0f);
+    const float filled = aiming ? 1 : power;
+    if (fill.width > 0 && filled > 0) {
+        const float w = static_cast<float>(fill.width) * filled;
         draw_bitmap_part(canvas, power_bars[club], {0, 0, w, static_cast<float>(fill.height)},
                          {.x = px(242), .y = py(433 + dy), .colour = white});
     }

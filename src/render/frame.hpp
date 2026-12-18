@@ -160,6 +160,35 @@ enum class SurfaceKind : std::uint8_t {
     // ball_tev_set_shell, ball_tev_add_highlight
     ball_shell,
     ball_shine, // the renderer's own: ball_shell on parts 4 and 5
+    // a wormhole's surface, in place of its colour: picture 0 (the far side, drawn over the part of
+    // the view `layers[0]` gives as x0, y0, x1, y1 of its NDC, y up) at the screen place, moved down
+    // and right by 1/8 of picture 1's red (the ripples, at the screen place, if `layers[1].x` is 1)
+    // in texels of the original's 128-across copy, times (0x7F, 0x8F, 0xEF); then + picture 2 (common
+    // model 94's) at 1.5 x the screen place about its middle, moved (-1/2, 1/2) of the red in its
+    // texels, times twice the red. decomp2: fn_1_E1160, fn_1_E15CC, fn_1_E17BC
+    wormhole,
+    // game 2's flat mirror, over its layers: picture 0 (the reflection) at the screen place, added to
+    // its colour; on a shape with layers it takes the colour's place (alpha kept), moved in both s and
+    // t by (alpha + blue - 256) / 6 of the first layer's picture at uv 0, in texels of 640x448.
+    // decomp2: flat_mirror_tev_callback
+    flat_mirror,
+    // game 2's wavy mirror, in place of its layers and colour: Frame::reflections at the screen place bent
+    // by picture 0 at (0.5 + n.x, 0.5 + n.y) / (1 + n.z), n the model's own normal without its y turned by
+    // `place`'s rows and `bend_place`'s first (blue less 128 times 1.6 across, green less 128 times 1.2
+    // down, texels of the original's 640x224 copy, flipped across as it is), alpha `bend`. decomp2:
+    // make_wavy_mirror_bump_texture, draw_wavy_mirror_surface
+    wavy_mirror,
+    // Monkey Boat's water: its vertices moved by the waves (two sines 12 long, 0.2 high, at the turn
+    // `layers[1].z` of 65536) and the whirlpools' dips (`layers[2].x` of them, each x, z and depth in
+    // place[0], place[1], bend_place[0], bend_place[1], bend_rows[0], bend_rows[1]); `layers[1].w` 1:
+    // no bend, 2: no waves either. Layers 0 and 1 at uv 0 slid by `layers[0]`'s xy and zw, both bent by
+    // picture 0 at 4 x uv 0 + `layers[1]`'s xy (blue and green times 0.03, texels, no bias).
+    // decomp2: fn_14_13144, fn_14_14114, fn_14_23F98, fn_14_14334, fn_14_14644
+    boat_water,
+    // the same moved water showing Frame::reflections at the screen place, bent by picture 0 at uv 0 +
+    // (0, `layers[0].x`) (blue and green times 0.2 in texels of the 640x224 copy, flipped across),
+    // alpha `layers[0].y`. decomp2: draw_wavy_mirror_surface's boat stage, fn_14_13AB0
+    boat_mirror,
 };
 
 struct Surface {
@@ -211,6 +240,7 @@ struct ModelDraw {
     // writes none, as Vulkan's)
     bool depth_always = false;
     bool adds = false; // added to what is behind it (GX_BL_ONE, GX_BL_ONE), whatever its shapes say
+    bool blends = false; // over what is behind it by its alpha (GX_BM_BLEND), whatever its shapes say
     std::uint32_t light_mask = 0xFFFFFFFF; // which of Scene::lights, bit 0 the first
     // in Scene::bones, for skinned models. A bone takes a vertex to where it is in the model's own
     // space; `transform` then takes it to the world
@@ -301,10 +331,16 @@ struct Scene {
     std::vector<Surface> surfaces; // at most max_surfaces
     std::vector<Shadow> shadows;   // at most max_shadows
     std::vector<Quad> quads;
+    // drawn first, after the clear, into the depth only, whatever is there (GX_ALWAYS with update,
+    // GX_BL_ZERO and GX_BL_ONE): a near one hides the models after it, a far one opens a way for them.
+    // Only their corners count. decomp2: fight_bell_draw_depth_quad, fight_bell_draw_blinds
+    std::vector<Quad> depth_masks;
     std::vector<DepthProbe> probes; // a window's scene's only, tested after all it draws
     // of a reflection: the camera turns things inside out, and nothing under the plane is drawn
     bool mirrored = false;
     Vec3 plane_pos = {0, 0, 0}, plane_normal = {0, 1, 0};
+    // game 2's flat mirror: balls whose middle is under plane_pos's level are left out of it
+    bool balls_over_plane = false;
     // half the width and height of an orthographic view (negative turns it round); 0, perspective
     float ortho[2] = {0, 0};
     // where the eye's axis is in `rect`, from its middle: -1 its left or top edge, 1 its right or bottom

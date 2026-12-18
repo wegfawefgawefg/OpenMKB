@@ -7,14 +7,18 @@
 #include "audio/race_sounds.hpp"
 #include "audio/stage_sounds.hpp"
 #include "world/course2.hpp"
+#include "screens/free_camera_run.hpp"
 #include "screens/title_attract.hpp"
 #include "screens/cutscene_screen.hpp"
 #include "disc_screen.hpp"
 #include "invade.hpp"
 #include "audio/party2_sounds.hpp"
+#include "math/mtx.hpp"
 #include "math/trig.hpp"
 #include "movie.hpp"
 #include "discs_open.hpp"
+#include "records_party1.hpp"
+#include "screens/party_ranking1_screen.hpp"
 #include "input/look.hpp"
 #include "party.hpp"
 #include "report/report.hpp"
@@ -91,14 +95,15 @@ static constexpr int ending_back_in_steps = 60;
 static Colour ending_fade_colour(const Cutscene& cutscene) {
     return cutscene.white ? Colour{1, 1, 1, 1} : Colour{0, 0, 0, 1};
 }
-// the course's song quiets to 12 over 60 steps under its ending, till a scene starts its own.
-// decomp2: game.c's clear path, g_change_music_volume(12, 60, 0)
+// the course's song goes to 0 over 60 steps under its ending, till a scene starts its own.
+// decomp2: game.c's clear path, g_change_music_volume(12, 60, 0): track 12's port, or with it not
+// playing every port, to volume 0
 static float ending_music_level(const State& state) {
     if (state.seen.screen != Screen::cutscene || !is_ending_cutscene(state.seen.cutscene) ||
         state.cutscene.playing != state.seen.cutscene || state.cutscene.song_started) {
         return 1;
     }
-    return 1 - 0.88f * static_cast<float>(std::min(state.cutscene.age, 60)) / 60;
+    return 1 - static_cast<float>(std::min(state.cutscene.age, 60)) / 60;
 }
 
 // the pages a pad or key opens by itself, and another player at this machine
@@ -168,6 +173,8 @@ static void follow_menu(State& state) {
             } else {
                 show_message(state, "The theatre is for playing alone");
             }
+        } else if (cue.kind == CueKind::menu_own && cue.value == first_music) {
+            open_page(state, Page::music); // this machine's own, in a party too
         } else if (cue.kind == CueKind::menu_own) {
             open_page(state, cue.value == first_party    ? Page::party
                              : cue.value == first_monkey ? Page::monkey
@@ -221,7 +228,7 @@ static SeatInputs seat_inputs(State& state) {
 }
 
 // --end-at: a capture's party game over now, player 1 ahead
-static void end_party_game(World& world) {
+static void end_party_game(World& world, int score) {
     switch (world.screen) {
     case Screen::soccer:
         world.soccer.match.score = {3, 1};
@@ -271,6 +278,12 @@ static void end_party_game(World& world) {
             world.bowling.bowlers[i].card.total = static_cast<std::int16_t>(200 - 20 * i);
         }
         world.bowling.phase = BowlingPhase::results;
+        if (world.bowling.game == Game::two) {
+            // game 2: the results as played, their records asked, A to go on (the ranking after)
+            world.bowling.steps = 0;
+            ask_party_record(world);
+            break;
+        }
         start_party_commend(world);
         break;
     case Screen::billiards:
@@ -295,6 +308,21 @@ static void end_party_game(World& world) {
             world.golf.steps = 100000;
             break;
         }
+        // game 2 over 18 from hole 1: every hole played, the last card up (its records asked there)
+        if (world.golf.game == Game::two && golf_records_kept(world)) {
+            for (std::size_t i = 0; i < world.golf.golfers.size(); ++i) {
+                for (int hole = 0; hole < golf_holes; ++hole) {
+                    world.golf.golfers[i].strokes[static_cast<std::size_t>(hole)] =
+                        static_cast<std::uint8_t>(hole_par(world.golf, hole) - 1 + static_cast<int>(i));
+                }
+            }
+            world.golf.hole = world.golf.last_hole;
+            world.started_stage = static_cast<std::uint16_t>(golf_stage(Game::two, world.golf.hole));
+            world.golf.phase = GolfPhase::card;
+            world.golf.steps = 0;
+            ask_party_record(world);
+            break;
+        }
         for (std::size_t i = 0; i < world.golf.golfers.size(); ++i) {
             world.golf.golfers[i].strokes[world.golf.hole] = static_cast<std::uint8_t>(2 + i);
         }
@@ -306,6 +334,12 @@ static void end_party_game(World& world) {
             world.target.fliers[i].score = static_cast<std::int32_t>(500 - 100 * i);
         }
         world.target.phase = TargetPhase::results;
+        if (world.target.game == Game::two) {
+            world.target.fliers[0].score = score > 0 ? score : world.target.fliers[0].score; // --score: player 1's
+            world.target.steps = 0;
+            ask_party_record(world);
+            break;
+        }
         start_party_commend(world);
         break;
     case Screen::baseball:
@@ -315,8 +349,8 @@ static void end_party_game(World& world) {
         break;
     case Screen::tennis:
         world.tennis.winner = 0;
-        world.tennis.phase = TennisPhase::results;
-        start_party_commend(world);
+        world.tennis.phase = TennisPhase::results; // A goes on to the prize-giving
+        world.tennis.steps = 0;
         break;
     default:
         break;
@@ -324,6 +358,30 @@ static void end_party_game(World& world) {
 }
 
 // game 2's prize-giving: the game's sounds stop as it comes; in from its colour, out to it as A goes on
+// game 1's party ranking: this machine's table, its song (mini_ranking_open's 0x42) and sounds, and the
+// white out after A (bowl_ranking)
+static void follow_party_ranking1(State& state) {
+    const World& world = state.seen;
+    std::array<int, 4> slots{};
+    for (int seat = 0; seat < state.session.seats && seat < 4; ++seat) {
+        slots[static_cast<std::size_t>(seat)] = session_slot(state.session, seat);
+    }
+    show_party1_records(state.ranking1_shown, state.records, world, slots.data(), std::min(state.session.seats, 4));
+    if (!state.view.previous.ranking1.on) {
+        stop_bowling_sounds(state.audio, state.bowling_sounds);
+        start_screen_fade(state.fade, FadeKind::in, {0, 0, 0, 1}, 1); // up at once, over the podium's last
+    }
+    audio_music(state.audio, Game::one, name_entry_song, 0.5f);
+    for (int i = 0; i < world.cue_count; ++i) {
+        if (world.cues[i].kind == CueKind::sound) {
+            audio_play(state.audio, sound1(world.cues[i].value & 0x7FF));
+        }
+    }
+    if (world.ranking1.leaving && !state.view.previous.ranking1.leaving) {
+        start_screen_fade(state.fade, FadeKind::out, {1, 1, 1, 1}, 60, true);
+    }
+}
+
 static void follow_commend(State& state) {
     const World& before = state.view.previous;
     const Commend& commend = state.seen.commend;
@@ -335,20 +393,74 @@ static void follow_commend(State& state) {
         stop_billiards_sounds(state.audio, state.billiards_sounds);
         stop_party2_sounds(state.audio, state.party2_sounds, state.seen.screen);
         if (commend.fade_in > 0) {
-            state.fade.colour = commend.white_in ? white : black;
+            // an in keeps the colour of the fade before it (start_screen_fade); with none up, the game's own
+            if (state.fade.kind != FadeKind::hold && state.fade.kind != FadeKind::out) {
+                state.fade.colour = commend.white_in ? white : black;
+            }
             start_screen_fade(state.fade, FadeKind::in, state.fade.colour, commend.fade_in);
         }
     }
     if (commend_shown(state.seen) && commend.out > 0 && before.commend.out == 0) {
         start_screen_fade(state.fade, FadeKind::out, commend.white_out ? white : black, commend.fade_out, true);
     }
+    // Target 2 alone with no place: its results to black over 30 before the ranking. decomp2: pilot2_results
+    if (state.seen.screen == Screen::target && state.seen.names2.lead == party_ranking_lead &&
+        before.names2.lead != party_ranking_lead) {
+        start_screen_fade(state.fade, FadeKind::out, black, party_ranking_lead);
+    }
+    // Tennis's results to black over 60 before the prize-giving. decomp2: tn_seq_result step 2
+    if (state.seen.screen == Screen::tennis && state.seen.tennis.phase == TennisPhase::leave &&
+        before.tennis.phase != TennisPhase::leave) {
+        start_screen_fade(state.fade, FadeKind::out, black, 60);
+    }
 }
 
-// Shot's RESULT2: A takes the screen to white over 60 steps, the music going with it.
-// decomp2: sh_state_result2 (start_screen_fade(0x101, 0xFFFFFF, FPS), g_fade_track_volume(FPS, 2))
+// Tennis's tour: its fades, as the world starts them. decomp2: tn_seq_intro, tn_seq_intro_end (FADE_ABOVE_SPRITES)
+static void follow_tennis_fade(State& state) {
+    const Tennis& now = state.seen.tennis;
+    const Tennis& before = state.view.previous.tennis;
+    if (state.seen.screen == Screen::tennis && now.fades != before.fades) {
+        start_screen_fade(state.fade, now.fade_out ? FadeKind::out : FadeKind::in, {0, 0, 0, 1}, now.fade_steps);
+    }
+}
+
+// Fight's round end goes to white over 60 at 60 steps left (A from 180 left jumps there), the music with it after
+// the last round; the next round and the results come in from it over 30.
+// decomp: fight_round_end (start_screen_fade(0x101, -1, 60)), fight_round_init and fight_results_init (0x100 over 30)
+static void follow_fight_fade(State& state) {
+    const Fight& now = state.seen.fight;
+    const Fight& before = state.view.previous.fight;
+    if (state.seen.screen != Screen::fight) {
+        return;
+    }
+    constexpr int white_at = 480 - 60; // world/fight.cpp round_end_steps less 60
+    if (now.phase == FightPhase::round_end && now.steps >= white_at &&
+        (before.phase != FightPhase::round_end || before.steps < white_at)) {
+        start_screen_fade(state.fade, FadeKind::out, {1, 1, 1, 1}, 60, now.over);
+    }
+    if (before.phase == FightPhase::round_end && now.phase != FightPhase::round_end) {
+        start_screen_fade(state.fade, FadeKind::in, state.fade.colour, 30);
+    }
+}
+
+// Shot's goal and LOSE go to white over their last 60 steps (the music plays on), and the results come in from
+// it over 60; RESULT2's A takes the screen to white over 60 steps, the music going with it.
+// decomp2: sh_state_goal, sh_state_lose (shTimer == FPS: start_screen_fade(0x101, 0xFFFFFF, FPS)), sh_state_result
+// (start_screen_fade(0x100, 0, FPS)), sh_state_result2 (start_screen_fade(0x101, 0xFFFFFF, FPS),
+// g_fade_track_volume(FPS, 2))
 static void follow_shot_fade(State& state) {
     const MonkeyShot& now = state.seen.shot;
     const MonkeyShot& before = state.view.previous.shot;
+    if (state.seen.screen != Screen::shot) {
+        return;
+    }
+    const bool ending = now.phase == ShotPhase::end || now.phase == ShotPhase::lose;
+    if (ending && now.phase_steps == 60 && (before.phase != now.phase || before.phase_steps != 60)) {
+        start_screen_fade(state.fade, FadeKind::out, {1, 1, 1, 1}, 60);
+    }
+    if (now.phase == ShotPhase::result && (before.phase == ShotPhase::end || before.phase == ShotPhase::lose)) {
+        start_screen_fade(state.fade, FadeKind::in, state.fade.colour, 60);
+    }
     if (state.seen.screen == Screen::shot && now.phase == ShotPhase::result2 && now.leaving &&
         now.phase_steps == shot_result2_steps - 1 && before.phase_steps != now.phase_steps) {
         start_screen_fade(state.fade, FadeKind::out, {1, 1, 1, 1}, 60, true);
@@ -427,6 +539,7 @@ static void run_step(State& state) {
     }
     if (state.seen.screen == Screen::billiards && state.world.screen != Screen::billiards) {
         stop_billiards_sounds(state.audio, state.billiards_sounds);
+        audio_stop_jingles2(state.audio); // the win or lose jingle that repeats, with the game it was in
     }
     if (state.seen.screen != state.world.screen) {
         stop_party2_sounds(state.audio, state.party2_sounds, state.seen.screen);
@@ -438,10 +551,14 @@ static void run_step(State& state) {
     follow_rumble(state);
     follow_commend(state);
     follow_shot_fade(state);
+    follow_fight_fade(state);
     follow_golf_fade(state);
+    follow_tennis_fade(state);
     follow_extra_intro(state.fade, state.view.previous, state.seen);
     std::array<int, local_players> slots{};
-    if (commend_shown(state.seen)) {
+    if (state.seen.ranking1.on) {
+        follow_party_ranking1(state);
+    } else if (commend_shown(state.seen)) {
         play_commend_sounds(state.audio, state.seen, state.view.commend.voices, state.view.commend.fireworks.sounds);
     } else if (state.world.screen == Screen::stage) {
         for (int seat = 0; seat < state.session.seats; ++seat) {
@@ -470,12 +587,16 @@ static void run_step(State& state) {
         }
         step_rush_show(state.rush_show, state.view.monkeys.motions, state.seen, state.audio);
         play_stage_sounds(state.audio, state.seen, stage_loaded(state.view) ? stage_background(state.view) : -1);
+        play_fall_replay_sounds(state.audio, state.fall_replay_sound, state.seen, state.view.current,
+                                state.view.goal_replay.ball);
         play_glove_sounds(state.audio, state.seen);
     } else if (state.world.screen == Screen::fight) {
         play_fight_sounds(state.audio, state.seen);
         step_fight_hud(state.fight_hud, state.seen);
     } else if (state.world.screen >= Screen::dogfight && state.world.screen <= Screen::tennis) {
         play_party2_sounds(state.audio, state.party2_sounds, state.seen, session_slot(state.session, 0));
+        step_tennis_hud(state.tennis_hud, state.view.previous, state.seen);
+        step_baseball_hud(state.baseball_hud, state.view.previous, state.seen);
     } else if (state.world.screen == Screen::race && local_slots(state, slots) > 0) {
         play_race_sounds(state.audio, state.seen, slots.data(), local_slots(state, slots));
     } else if (state.world.screen == Screen::target && local_slots(state, slots) > 0) {
@@ -493,6 +614,9 @@ static void run_step(State& state) {
     }
     if (state.theatre_scene >= 0) {
         return; // the scene's own songs
+    }
+    if (follow_music_page(state)) {
+        return; // its songs; once it's gone the menus' crosses back in
     }
     play_menu_sounds(state.audio, state.seen, state.backdrop,
                      state.view.stage2.base.stage >= 0 ? stage2_song(state.view.stage2.theme) : -1);
@@ -513,12 +637,12 @@ static void open_capture_page(State& state, const std::string& name) {
         {"baseball-rules", MenuPage::baseball}, {"tennis-rules", MenuPage::tennis}};
     static constexpr std::pair<const char*, Page> pages[] = {
         {"pause", Page::pause},     {"party", Page::party},       {"rooms", Page::rooms},
-        {"text", Page::text},       {"monkey", Page::monkey},     {"options", Page::game_options},
-        {"settings", Page::settings}, {"boards", Page::boards},   {"video", Page::video},
+        {"text", Page::text},       {"monkey", Page::monkey},     {"rules", Page::game_options}, {"options", Page::game_options},
+        {"settings", Page::settings}, {"boards", Page::boards},   {"video", Page::video}, {"camera", Page::camera}, {"views", Page::views},
         {"sound", Page::sound},     {"controls", Page::controls}, {"stick", Page::stick},
         {"pad-buttons", Page::pad_buttons}, {"keys", Page::keys}, {"enhancements", Page::enhancements},
         {"quit", Page::quit},       {"message", Page::message}, {"stages", Page::stages},
-        {"stage-list", Page::stage_list}, {"stage-board", Page::stage_board}, {"theatre", Page::theatre}};
+        {"stage-list", Page::stage_list}, {"stage-board", Page::stage_board}, {"theatre", Page::theatre}, {"music", Page::music}};
     for (const auto& [menu_name, page] : menus) {
         if (name == menu_name) {
             state.pages.open.clear();
@@ -590,9 +714,19 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
         }
     }
     state.watch.mouse_x = state.watch.mouse_y = 0;
+    // the free camera: one view over the whole window, nobody's
+    const bool free = state.view.free.on;
+    if (free && players.size() > 1) {
+        players.resize(1);
+        seats.resize(1);
+        owns.resize(1);
+    }
     state.view.split_two = state.settings.split_two;
     state.view.split_three = state.settings.split_three;
     place_corner_views(state, players, seats);
+    if (free) {
+        state.view.corners.clear();
+    }
     state.frame.hud_width = static_cast<float>(state.settings.hud_width) / 100;
     state.view.aspect = static_cast<float>(state.pixel_width) / static_cast<float>(std::max(state.pixel_height, 1));
     state.view.fov = state.settings.fov;
@@ -655,8 +789,8 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
     }
     state.cutscene.variants = cutscene ? ending_variants(state.seen) : 0;
     draw_cutscene(state.cutscene, state.data, state.renderer, state.view.monkeys.balls2,
-                  cutscene ? state.seen.cutscene : late_scene ? state.cutscene.playing : movie, frame_seconds,
-                  state.frame);
+                  cutscene ? state.seen.cutscene : late_scene ? state.cutscene.playing : movie,
+                  free && state.view.free.scene_paused ? 0.0f : frame_seconds, state.view.free, state.frame);
     if (late_scene && state.cutscene.done) {
         state.fade = {};
         state.fade.kind = FadeKind::hold;
@@ -669,8 +803,10 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
     state.cutscene.songs.clear();
     // and again each second while the party is still in it: a machine whose scene ended before the lead came to
     // it, or a leader who left with theirs unsent, would otherwise hold the party here for good
+    bool scene_ended = false;
     if (cutscene && state.cutscene.done && (!state.cutscene.told || state.frames % 60 == 0)) {
         if (!state.cutscene.told) {
+            scene_ended = true;
             // black (an ending's white) till what follows is up, which an ending's comes in from over 60
             state.fade = {};
             state.fade.kind = FadeKind::hold;
@@ -681,6 +817,7 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
         state.cutscene.told = true;
         send_as_leader(state, {CommandKind::scene_done, state.seen.cutscene, 0});
     }
+    follow_now_loading(state.now_loading, state.fade, state.seen, scene_ended, static_cast<std::uint32_t>(state.frames));
     const bool title_up = !state.pages.open.empty() && state.pages.open.front().page == Page::title;
     const bool menus_up = (state.seen.screen == Screen::menu || title_up) && !late_scene;
     if (menus_up) {
@@ -714,10 +851,10 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
     const bool title = !state.pages.open.empty() && state.pages.open.front().page == Page::title;
     // a game 2 stage's panels are game 2's wood
     canvas.look2 = !title && state.seen.screen != Screen::menu && state.seen.started_game == Game::two;
-    if (cutscene) {
+    if (cutscene && !(free && state.view.free.hud_hidden)) {
         draw_cutscene_screen(state.cutscene, canvas);
     }
-    if (state.seen.screen != Screen::menu && !title && !viewing && !cutscene) {
+    if (state.seen.screen != Screen::menu && !title && !viewing && !cutscene && !free) {
         draw_corner_badges(state, canvas); // under the HUD
         for (std::size_t i = 0; i < players.size() && i < state.frame.scenes.size(); ++i) {
             const Scene& scene = state.frame.scenes[i];
@@ -725,7 +862,16 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
                 continue; // drawn over another view, not a view of its own
             }
             std::copy(std::begin(scene.rect), std::end(scene.rect), canvas.rect);
+            if (state.seen.screen == Screen::golf) {
+                // the hole-in-one replay shrinks the view, not its HUD
+                const std::array<float, 4> whole =
+                    view_rect(state.view, static_cast<int>(i), static_cast<int>(players.size()));
+                std::copy(whole.begin(), whole.end(), canvas.rect);
+            }
             canvas.seat = seats[i];
+            if (state.seen.ranking1.on) {
+                continue; // game 1's party ranking: over the whole screen, below
+            }
             canvas.zoom = state.settings.ui_scale * (split ? 1.35f : 1.0f);
             canvas.zoom_about = Zoom::own;
             if (!commend_shown(state.seen)) {
@@ -735,7 +881,11 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
             canvas.zoom_about = Zoom::corners;
             canvas.tall_edges = true;
             if (commend_shown(state.seen)) {
-                // the prize-giving: all of it in 3D
+                // the prize-giving: in 3D, but for Fight 1's points over the podiums
+                draw_fight_podiums(canvas, scene, state.fight_hud, state.seen);
+                if (state.seen.screen == Screen::race) {
+                    draw_race_commend_rows(canvas, state.seen);
+                }
             } else if (state.seen.screen == Screen::target) {
                 draw_target_hud(canvas, state.seen, players[i], alpha);
             } else if (state.seen.screen == Screen::bowling) {
@@ -757,9 +907,9 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
             } else if (state.seen.screen == Screen::shot) {
                 draw_shot_hud(canvas, state.seen, players[i], alpha, state.view.shot.shown_score);
             } else if (state.seen.screen == Screen::baseball) {
-                draw_baseball_hud(canvas, state.view.previous, state.seen, players[i]);
+                draw_baseball_hud(canvas, state.baseball_hud, state.seen, players[i]);
             } else if (state.seen.screen == Screen::tennis) {
-                draw_tennis_hud(canvas, state.seen, players[i]);
+                draw_tennis_hud(canvas, state.tennis_hud, state.seen, players[i]);
             } else {
                 draw_stage_hud(canvas, state.huds[static_cast<std::size_t>(seats[i])], alpha);
                 if (players.size() == 1) {
@@ -774,6 +924,11 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
         }
         const Canvas whole{canvas.frame, canvas.pictures, canvas.renderer, canvas.disc, canvas.disc2, canvas.tick};
         std::copy(std::begin(whole.rect), std::end(whole.rect), canvas.rect);
+        if (state.seen.ranking1.on) {
+            Canvas ranking = whole;
+            ranking.zoom = state.settings.ui_scale;
+            draw_party_ranking1(ranking, state.ranking1_shown, state.seen);
+        }
         if (state.seen.screen == Screen::dogfight && !commend_shown(state.seen)) {
             // Dogfight's HUD: every view's by its edges on the whole screen, as the original's layouts
             std::vector<DogfightPane> views;
@@ -819,6 +974,7 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
         forget_menu_stages(state.view.menu_stage, state.renderer);
     }
     run_pages(state, canvas, frame_seconds);
+    draw_free_camera_prompt(state, canvas);
     forget_stage_preview(state.stage_preview, state.renderer, canvas.tick);
     if (state.options.glyphs) {
         canvas.zoom = 1;
@@ -836,8 +992,13 @@ static void draw_screens(State& state, float alpha, float frame_seconds) {
         canvas.frame.sprites.push_back(lift);
         draw_cutscene_screen(state.cutscene, canvas);
     }
+    // the free camera's clean picture: none of the 2D but the fade
+    if (free && state.view.free.hud_hidden && !late_scene) {
+        state.frame.sprites.clear();
+    }
     // the screen's fade, over everything but the pointer
     draw_screen_fade(state.fade, canvas);
+    draw_now_loading(state.now_loading, canvas);
     draw_cursor(state, canvas, frame_seconds);
     if (state.settings.show_fps) {
         canvas.zoom = state.settings.ui_scale;
@@ -968,6 +1129,7 @@ int main(int argc, char** argv) {
 
     // the HUD's pictures painted in code, on their own threads while the rest loads
     read_painted_banks(state.pictures, state.data.discs[0], state.data.discs[1]);
+    read_party1_defaults(state.records, state.data.discs[0]);
 
     // load the view
     if (!view_load(state.view, state.data, state.renderer, error)) {
@@ -1057,6 +1219,7 @@ int main(int argc, char** argv) {
     } else if (state.options.baseball) {
         start_baseball(state.world);
     } else if (state.options.tennis) {
+        state.world.tennis_rules.doubles = state.options.fighters >= 4 ? 1 : 0;
         start_tennis(state.world);
     } else if (state.options.fight) {
         state.world.fight_rules.fill = static_cast<std::uint8_t>(std::clamp(state.options.fighters / 2 - 1, 0, 3));
@@ -1156,13 +1319,23 @@ int main(int argc, char** argv) {
             SDL_GetWindowSizeInPixels(window, &window_width, &window_height);
             ui_event(state.ui, event, window, window_width, window_height);
             watch_event(state.watch, event);
-            if (event.type == SDL_EVENT_MOUSE_MOTION && page_up(state, Page::overview)) {
+            if (free_camera_event(state, event)) {
+                // the free camera's look, not the ball's stick or camera
+            } else if (event.type == SDL_EVENT_MOUSE_MOTION && page_up(state, Page::overview)) {
                 // View stage's look, not the ball's stick or camera
                 state.view.overview.mouse_x += state.devices.mouse_grabbed ? event.motion.xrel : 0;
                 state.view.overview.mouse_y += state.devices.mouse_grabbed ? event.motion.yrel : 0;
                 state.devices.on_keys = true;
             } else {
                 input_event(state.devices, event, state.settings);
+            }
+        }
+        // a capture's click
+        for (const Options::Click& click : state.options.clicks) {
+            if (click.frame == state.frames) {
+                state.ui.mouse_x = click.x;
+                state.ui.mouse_y = click.y;
+                state.ui.clicked = state.ui.pointing = true;
             }
         }
         // the picture's part of the window: all of it, or with Aspect 4:3 its middle
@@ -1173,6 +1346,10 @@ int main(int argc, char** argv) {
 
         // read controls: the script (a line a step), or the devices (the mouse only while playing, focused)
         const float read_seconds = static_cast<float>(headless && fake_frame == 0 ? step_seconds : frame_seconds);
+        // the free camera: opened, left, flown, between the frames drawn. The frame it's left in, its keys
+        // (Escape, B, Start) are its own still
+        const bool free_was_on = state.view.free.on;
+        run_free_camera(state, read_seconds);
         const bool playing = state.world.screen != Screen::menu && state.pages.open.empty();
         const bool typing = page_up(state, Page::text);
         // a script starts once in the party's world (an invader's once arrived), and waits while the party does
@@ -1210,7 +1387,7 @@ int main(int argc, char** argv) {
             const bool aiming = state.world.screen == Screen::shot;
             const bool viewing = page_up(state, Page::overview);
             input_set_mouse_grab(state.devices, window,
-                                 (viewing || (playing && !aiming)) && state.focused && !headless);
+                                 (viewing || state.view.free.on || (playing && !aiming)) && state.focused && !headless);
             use_looks(state);
             input_read(state.devices, state.inputs, state.settings, state.focused, read_seconds);
             if (aiming && state.ui.pointing && state.focused) {
@@ -1221,9 +1398,19 @@ int main(int argc, char** argv) {
             }
         }
         // a capture's bot host drives the first player
+        if (state.options.host_bot >= 0 && party_bot_plays(state.world)) {
+            state.inputs.pads[0] = party_bot_pad(state.party_bot, state.world, state.data,
+                                                 session_slot(state.session, 0), state.inputs.pads[0]);
+        }
         if (state.options.host_bot >= 0 && state.world.screen == Screen::stage) {
             if (const Stage* stage = find_stage(state.data, state.world.game, state.world.stage)) {
                 state.inputs.pads[0] = host_bot_pad(state.world, *stage, session_slot(state.session, 0), state.options.host_bot);
+            }
+        }
+        // the free camera has this machine's controls to itself: the world and the menus get none
+        if (state.view.free.on) {
+            for (int seat = 0; seat < local_players; ++seat) {
+                state.inputs.pads[static_cast<std::size_t>(seat)] = {};
             }
         }
         // the menus see the pads' buttons and the keyboard's stick, not the keyboard's play buttons
@@ -1232,6 +1419,9 @@ int main(int argc, char** argv) {
         menu_pads[0].held &= static_cast<std::uint16_t>(~(state.devices.keys_held & ~state.devices.pad_held));
         menu_pads[0].held |= state.devices.keys_pushed; // a tap steps at once, before the keys' stick has ramped
         ui_pads(state.ui, menu_pads.data(), local_players, read_seconds);
+        if (free_was_on || state.view.free.on) {
+            ui_clear(state.ui);
+        }
         open_by_hand(state);
         // a click answers the stage's questions too, where there is nothing to point at
         const bool click_takes = state.ui.clicked && state.world.screen != Screen::menu;
@@ -1239,6 +1429,11 @@ int main(int argc, char** argv) {
                            (state.ui.tab < 0 ? button_l : 0) | (state.ui.tab > 0 ? button_r : 0) |
                            (state.ui.escape || state.ui.back_button ? button_b : 0) |
                            (state.ui.left ? button_left : 0) | (state.ui.right ? button_right : 0);
+        // Story's board: the play keys' Y plays its world's scene
+        if (state.world.menu.page == MenuPage::story_stages && state.ui.key != 0 &&
+            state.ui.key == state.settings.bindings.key[bound_y]) {
+            state.menu_keys |= button_y;
+        }
         if (!state.pages.open.empty() || !world_asks(state.world)) {
             state.menu_keys = 0;
         }
@@ -1270,7 +1465,7 @@ int main(int argc, char** argv) {
                 // game 2's staff roll, as after the course
                 start_staff_roll2(state.world, state.world.run.course == Course::story ? Roll2Then::story : Roll2Then::challenge);
             } else {
-                end_party_game(state.world);
+                end_party_game(state.world, state.options.score);
             }
         }
         // from N past the intro: the roll at scroll N
@@ -1292,6 +1487,30 @@ int main(int argc, char** argv) {
                 roll.roll = static_cast<float>(state.options.roll_from);
             }
         }
+        // a capture's party game pushed to a moment
+        apply_moments(state.world, state.options.moments, state.frames);
+        // a capture's ball put somewhere, rolling, with the camera behind it
+        if (state.options.place.frame > 0 && state.frames == state.options.place.frame) {
+            const Options::Place& place = state.options.place;
+            const Angle yaw = static_cast<Angle>(to_int(place.yaw * 65536.0f / 360.0f));
+            Mtx turn = identity();
+            rotate_y(turn, yaw);
+            Ball& ball = state.world.balls[0];
+            ball.pos = ball.prev_pos = {place.x, place.y, place.z};
+            ball.vel = transform_vector(turn, {0, 0, -place.speed});
+            ball.heading = yaw;
+            for (int row = 0; row < 3; ++row) {
+                ball.transform.m[row][3] = ball.prev_transform.m[row][3] = (&ball.pos.x)[row];
+            }
+            PlayCamera& camera = state.world.players[ball.player].camera;
+            camera.look_at = ball.pos + Vec3{0, 0.98f, 0};
+            Mtx behind = translation(camera.look_at);
+            rotate_y(behind, yaw);
+            camera.eye = transform_point(behind, {0, 1, 3});
+            camera.trail = transform_point(behind, {0, 0, 3});
+            camera.eye_vel = {0, 0, 0};
+            camera.rot = {static_cast<Angle>(0xF500), yaw, 0};
+        }
         if (state.options.kick > 0 && state.frames == 300) {
             send_as_leader(state, {CommandKind::kick, static_cast<std::uint8_t>(state.options.kick - 1), 0});
         }
@@ -1305,14 +1524,23 @@ int main(int argc, char** argv) {
         watch_party(state);
         watch_invasion(state);
 
-        // run fixed steps; alone, a page over the game stops it
-        const bool paused = !state.pages.open.empty() && state.world.screen != Screen::menu &&
+        // run fixed steps; alone, a page over the game stops it, and so does the free camera (a scene goes on)
+        const bool paused = ((!state.pages.open.empty() && state.world.screen != Screen::menu) ||
+                             free_camera_holds_world(state)) &&
                             state.session.role == SessionRole::alone;
         const float ending_level = ending_music_level(state);
+        // the pause menu takes the music to half over 10 frames and back over 10. decomp2: pause_menu.c
+        if (paused != state.music_paused) {
+            state.music_paused = paused;
+            state.pause_music_left = 10;
+        }
+        const float level_seconds = ending_level < 1 || state.fade.music ? 1.0f / 60 // a fade's: step by step
+                                    : state.pause_music_left > 0 ? static_cast<float>(state.pause_music_left--) / 60
+                                                                 : 0.5f;
         audio_music_level(state.audio,
                           (paused ? 0.5f : 1.0f) * invade_music_level(state.seen, invader_here(state)) *
                               screen_fade_music(state.fade) * ending_level,
-                          ending_level < 1 ? 1.0f / 60 : 0.5f);
+                          level_seconds);
         audio_hold_loops(state.audio, paused);
         int steps = 0;
         const bool step_due = state.accumulator >= step_seconds;
@@ -1337,8 +1565,11 @@ int main(int argc, char** argv) {
         // step the screen's fade with the world, or with the pause menu's way out, drawn between steps
         const bool fade_held = paused && state.pages.pause.leaving <= 0;
         const int fade_steps = !paused ? steps : fade_held ? 0 : fade_due;
+        step_now_loading(state.now_loading, fade_steps);
+        // Story's board counts as a screen of its own: the black into Story comes off as it comes up
+        const bool board = state.seen.screen == Screen::menu && state.seen.menu.page == MenuPage::story_stages;
         step_screen_fade(state.fade, fade_steps, fade_held ? 0.0f : static_cast<float>(state.accumulator / step_seconds),
-                         static_cast<int>(state.seen.screen));
+                         static_cast<int>(state.seen.screen) | (board ? 0x100 : 0));
         if (state.pages.title_soon && state.fade.kind == FadeKind::hold) {
             // decomp2: adv.c submode_adv_title_reinit_func: in from black over 30
             state.pages.title_soon = false;
@@ -1427,6 +1658,7 @@ int main(int argc, char** argv) {
     }
     session_leave(state.session);
     settings_save(state.settings);
+    close_story(state);
     cursor_stop(state.cursor);
     audio_shutdown(state.audio);
     renderer_shutdown(state.renderer);

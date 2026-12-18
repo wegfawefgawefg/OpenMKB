@@ -62,6 +62,9 @@ void end_party_game(World& world) {
             Racer& racer = world.race.racers[world.race.by_place[i] % world.race.racers.size()];
             racer.finished = 1;
             racer.place = static_cast<std::uint8_t>(i + 1);
+            // each over the line a step after the one ahead: the same step is a draw, and a draw puts
+            // everyone first, where the catch-up gives those behind a drag over 1 (race_push.cpp)
+            racer.total_steps += static_cast<std::int32_t>(i);
         }
         world.race.round = static_cast<std::uint8_t>(race_tracks - 1);
         world.race.over = 1;

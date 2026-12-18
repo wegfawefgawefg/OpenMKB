@@ -435,6 +435,12 @@ void draw_monkeys(const Monkeys& monkeys, const World& last, const World& world,
         if (world.screen == Screen::soccer) {
             continue; // game 2's apes in their own balls: soccer_view.cpp
         }
+        if (golf_replay_hides(world, i)) {
+            continue; // the others' while a hole in one is replayed
+        }
+        if (world.screen == Screen::baseball && world.baseball.phase == BaseballPhase::wheel && i != baseball_batter) {
+            continue; // the draw's monkey alone. decomp2: bb_lot_init
+        }
         const bool racing = world.screen == Screen::race;
         if (racing && racer_hidden(world, ball.player)) {
             continue;
@@ -472,7 +478,7 @@ void draw_monkeys(const Monkeys& monkeys, const World& last, const World& world,
             look.held = monkeys.bowl;
             look.held_at = translation({0.4f, 0.1f, -0.8f}); // decomp: (0.04, 0.01, -0.08) before the 0.1 scale
         }
-        if (world.screen == Screen::baseball && i == baseball_batter && monkeys.bat >= 0) {
+        if (world.screen == Screen::baseball && i == baseball_batter && world.baseball.phase > BaseballPhase::wheel && monkeys.bat >= 0) {
             look.held = monkeys.bat;
             look.held_at = identity();
         }
@@ -492,8 +498,10 @@ void draw_monkeys(const Monkeys& monkeys, const World& last, const World& world,
         }
         // the original's cue ball, taking turns: billiards_view.cpp
         const bool pool_ball = world.screen == Screen::billiards && !world.billiards.together;
+        // decomp2: ball_draw's get_height_world_mirror_plane (the ape is drawn all the same)
+        const bool under_mirror = scene.balls_over_plane && look.ball_pos.y < scene.plane_pos.y;
         if (!draws_open(world, ball.player) && !pool_ball && monkeys.demo_poses[static_cast<std::size_t>(i)] == 0 && world.screen != Screen::boat &&
-            (!racing || !racer_without_ball(world, ball.player))) {
+            (!racing || !racer_without_ball(world, ball.player)) && !under_mirror) {
             if (kind2 >= 0 && monkeys.balls2.first >= 0) {
                 draw_ball2(monkeys.balls2, shell, kind2, scene);
             } else {

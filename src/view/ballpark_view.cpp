@@ -51,6 +51,19 @@ void load_ballpark_view(BallparkView& view, const Disc& disc2, Renderer& rendere
         view.courts[static_cast<std::size_t>(i)] = load_set(disc2, courts[i], renderer, &view.court_models[static_cast<std::size_t>(i)]);
     }
     view.tennis = load_set(disc2, "tennis/mdl_tennis", renderer);
+    std::vector<std::uint8_t> gma, tpl;
+    ModelSet common;
+    std::string error;
+    if (disc_read(disc2, "init/common.gma", gma, error) && disc_read(disc2, "init/common.tpl", tpl, error) &&
+        load_gma(gma, tpl, common, error, 2) && common.models.size() > 9) {
+        std::vector<Model> tags;
+        for (const int index : {1, 3, 5, 7, 9}) {
+            tags.push_back(common.models[static_cast<std::size_t>(index)]);
+        }
+        view.tags = renderer_upload_models(renderer, just_models(common, tags));
+    } else {
+        SDL_Log("init/common.gma: %s", error.c_str());
+    }
 }
 
 // looking from `eye` at `at`, as camera.cpp's face does
@@ -63,6 +76,27 @@ static Mtx look_from(Vec3 eye, Vec3 at) {
     rotate_y(m, -yaw);
     translate(m, -eye);
     return m;
+}
+
+static Vec3 normalised(Vec3 v) {
+    normalize(v);
+    return v;
+}
+
+// decomp: C_MTXLookAt
+static Mtx look_at(Vec3 eye, Vec3 up, Vec3 target) {
+    const Vec3 look = normalised(eye - target);
+    const Vec3 right = normalised(cross(up, look));
+    const Vec3 top = cross(look, right);
+    Mtx out = identity();
+    const Vec3 rows[3] = {right, top, look};
+    for (int row = 0; row < 3; ++row) {
+        out.m[row][0] = rows[row].x;
+        out.m[row][1] = rows[row].y;
+        out.m[row][2] = rows[row].z;
+        out.m[row][3] = -dot(rows[row], eye);
+    }
+    return out;
 }
 
 static void add_light(Scene& scene, Vec3 from, float level) {
@@ -94,9 +128,18 @@ void add_ballpark_views(View& view, GameData& data, Renderer& renderer, std::spa
     const Vec3 at_then = tennis ? last.tennis.look_at : last.baseball.look_at;
     // one view for everyone here: one field, one court
     Scene& scene = frame.scenes.emplace_back();
-    scene.camera = look_from(eye_then + (eye_now - eye_then) * alpha, at_then + (at_now - at_then) * alpha);
-    scene.fov_y = tennis ? 16.4f : 50.0f; // tennis: decomp2 tn_camera.c PLAY
-    scene.near_z = tennis ? 1.0f : 0.1f;
+    const Vec3 eye = eye_then + (eye_now - eye_then) * alpha, at = at_then + (at_now - at_then) * alpha;
+    scene.camera = look_from(eye, at);
+    scene.fov_y = 60.0f; // decomp2: bb_camera_set_viewport_rect, 0x2AAA on the whole screen
+    if (tennis) {
+        // its own up and field of view: the tour's cameras and the one down from above. decomp2: tn_camera_apply
+        const Vec3 up = last.tennis.up + (world.tennis.up - last.tennis.up) * alpha;
+        scene.camera = look_at(eye, up, at);
+        scene.fov_y = last.tennis.fov + (world.tennis.fov - last.tennis.fov) * alpha;
+    }
+    // the tour's walk camera is low beside the monkeys: the original's 0.1 (tn_camera.c camera_set_projection)
+    const TennisCamera kind = world.tennis.camera;
+    scene.near_z = tennis && kind != TennisCamera::walk && kind != TennisCamera::net ? 1.0f : 0.1f;
     scene.clear_colour = {0.45f, 0.65f, 0.9f, 1};
     scene.ambient = {0.35f, 0.35f, 0.35f, 1}; // decomp2: bb_light_ambient
     add_light(scene, {-65, 92, 105}, 1.0f);    // decomp2: bb_light_front
@@ -105,6 +148,7 @@ void add_ballpark_views(View& view, GameData& data, Renderer& renderer, std::spa
         draw_tennis(park, last, world, alpha, scene);
     } else {
         draw_baseball(park, find_stage(data, Game::two, ballpark_stage_id), world, first, scene);
+        draw_baseball_wheel(park, last, world, alpha, eye, at, scene);
     }
     // game 2's prize-giving: its own camera and the podiums on the field or court, in place of the players
     if (commend_shown(world)) {

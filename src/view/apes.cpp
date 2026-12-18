@@ -373,6 +373,9 @@ void draw_ball_apes(const BallApes& apes, const World& last, const World& world,
         if (world.screen == Screen::boat && i < max_players && !boat_seen(world, player, i)) {
             continue;
         }
+        if (world.screen == Screen::baseball && world.baseball.phase == BaseballPhase::wheel && i != baseball_batter) {
+            continue; // the draw's monkey alone. decomp2: bb_lot_init
+        }
         // a lane each, all in one place: only the one being watched
         if (world.screen == Screen::bowling && player >= 0 &&
             world.balls[static_cast<std::size_t>(i)].player != watched_bowler(world, player)) {
@@ -414,7 +417,7 @@ void draw_ball_apes(const BallApes& apes, const World& last, const World& world,
                 add_held(scene, apes.oar, m);
             }
         }
-        if (world.screen == Screen::baseball && i == baseball_batter && apes.bat >= 0) {
+        if (world.screen == Screen::baseball && i == baseball_batter && world.baseball.phase > BaseballPhase::wheel && apes.bat >= 0) {
             add_held(scene, apes.bat, bat_place(apes, ape, world, multiply(translation(pos), turn), part));
         }
         if (world.screen == Screen::golf) {

@@ -8,12 +8,31 @@
 struct SDL_Window;
 struct VulkanState; // the Vulkan objects (vk_internal.hpp)
 
+// RenderOptions::render_scale for the GameCube's own pixels: both games drew into a 640x448 frame (NTSC
+// 640x480 less 16 lines top and bottom, GXAdjustForOverscan(mode, 0, 16)). decomp: init.c init_tv;
+// decomp2: avsystem.c auto_set_render_mode
+inline constexpr int render_scale_gamecube = 0;
+
+// the 3D's pixels for a picture this big: a percent of it, or the GameCube's 448 lines; 640 across from 4:3
+// to 16:9 (game 2's wide mode stretched the same 640), wider or narrower than those keeping their pixel's shape
+inline void scene_pixels(int box_width, int box_height, int render_scale, int& width, int& height) {
+    if (render_scale == render_scale_gamecube) {
+        const float aspect = static_cast<float>(box_width) / static_cast<float>(box_height > 0 ? box_height : 1);
+        const float across = aspect < 4.0f / 3 ? 640 * aspect * 3 / 4 : aspect > 16.0f / 9 ? 640 * aspect * 9 / 16 : 640;
+        width = static_cast<int>(across + 0.5f);
+        height = 448;
+        return;
+    }
+    const int scale = render_scale < 25 ? 25 : render_scale > 400 ? 400 : render_scale;
+    width = box_width * scale / 100;
+    height = box_height * scale / 100;
+}
+
 struct RenderOptions {
     bool vsync = true;
-    int render_scale = 100; // percent of the window's pixels
+    int render_scale = 100; // percent of the window's pixels, or render_scale_gamecube
     int msaa = 2;
     int anisotropy = 16;
-    bool chunky = false; // the 3D's pictures by their nearest texels, still from their mips
     bool box43 = false;  // the picture in the window's 4:3 middle, bars round it (picture_box)
 };
 

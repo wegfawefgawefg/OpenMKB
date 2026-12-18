@@ -58,8 +58,9 @@ enum class CommandKind : std::uint8_t {
     play_stage, // what: a Course, value: its floor, played over and over as Practice (leader only, from the menus)
     cutscenes,  // what: 1 the leader's Cutscenes row is Off (leader only)
     theatre,    // what: a TheatreItem1 of game 1's to watch, alone (leader only)
+    story,      // what: a StoryPlace, value: the leader's saved Story there (leader only, at the menus; story_seed.hpp)
 };
-inline constexpr CommandKind last_command_kind = CommandKind::theatre;
+inline constexpr CommandKind last_command_kind = CommandKind::story;
 
 // how long a fall is watched before the ball is back at the start: each player's own alone, the
 // party's with others (fall_out_of, course.hpp)

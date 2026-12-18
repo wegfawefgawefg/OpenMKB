@@ -2,13 +2,16 @@
 #include "screens/banners.hpp"
 #include "screens/player_badge.hpp"
 #include "screens/race_layout.hpp"
+#include "screens/race_menu.hpp"
 #include "screens/text.hpp"
 #include "math/trig.hpp"
 #include "view/race_view.hpp"
 #include "world/world.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <string>
 
 inline constexpr int goal2_steps = 120; // GOAL stays up, then the place
 inline constexpr int wrong_way_big_steps = 120; // in the middle, blinking
@@ -238,9 +241,112 @@ static void draw_finish2(Hud& hud, const Race& race, const Racer& racer) {
     draw_text(canvas, Font::asc2_16x16, print(total == 1 ? "TOTAL %d POINT" : "TOTAL %d POINTS", total), sum);
 }
 
+// the course's name in the middle as READY would be (game 2 has none), a grand prix's round over it:
+// it opens out over 30, wobbles over 30, holds and folds up over its last 15. It goes up 6 steps
+// before the intro's end, for 126. decomp2: race2_mode_intro, race2_hud_round_banner,
+// race2_hud_banner_main, race2_hud_banner_draw
+static void draw_course_banner2(Hud& hud, const Race& race) {
+    static constexpr float banner_steps = 126, before_ready = 6;
+    const float left_now = static_cast<float>(race.phase_steps) - hud.alpha;
+    float t = -1;
+    if (race.phase == RacePhase::intro) {
+        t = before_ready - left_now;
+    } else if (race.phase == RacePhase::ready) {
+        t = before_ready + static_cast<float>(race_ready_steps) - left_now;
+    }
+    if (t < 0 || t >= banner_steps) {
+        return;
+    }
+    const float counter = banner_steps - t;
+    float opacity = 1, wide = 1, high = 1;
+    if (t < 30) {
+        opacity = t / 30;
+        wide = sine(static_cast<int>(t * 0x222));
+    } else if (t < 60) {
+        wide = 1 - 0.2f * sine(static_cast<int>((t - 30) * 0x444));
+    } else if (counter <= 15) {
+        opacity = counter / 15;
+        high = counter / 15;
+    }
+    // the disc's names are on two lines
+    static constexpr const char* names[][2] = {{"CHARMING", "BANANA ROAD"}, {"LOVELY", "HEART RING"},
+                                               {"CLOCK TOWER", "HILL"},     {"CANNON BALL", "CIRCUIT"},
+                                               {"STARLIGHT", "HIGHWAY"},    {"SUBMARINE", "STREET"}};
+    std::string name = race_track_name(Game::two, race.track);
+    for (char& c : name) {
+        c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+    }
+    std::string lines[2] = {name, ""};
+    for (const auto& pair : names) {
+        if (name == std::string(pair[0]) + " " + pair[1]) {
+            lines[0] = pair[0];
+            lines[1] = pair[1];
+        }
+    }
+    const int count = lines[1].empty() ? 1 : 2;
+    const float widest = std::max(text_width(Font::asc2_72x64, lines[0]), text_width(Font::asc2_72x64, lines[1]));
+    const float line = line_height(Font::asc2_72x64);
+    const float middle_y = by_cell(hud, 240, 120, 120);
+    const float size = hud.cell == Cell::whole ? 1 : 0.6f;
+    // squeezed to 550 wide at most, in whole hundredths
+    const float squeeze = std::floor(100 * std::min(550 / (0.7f * widest), 1.0f)) / 100;
+    for (int i = 0; i < count; ++i) {
+        const float y = middle_y + (static_cast<float>(i) - 0.5f * static_cast<float>(count - 1)) * line * high * size;
+        Look look = at(hud, 320, y, Side::middle, Align::centre, size);
+        look.scale_x *= 0.7f * wide * squeeze;
+        look.scale_y *= high;
+        look.colour = rgb(255, 255, 0x80, std::clamp(opacity, 0.0f, 1.0f));
+        draw_text(hud.canvas, Font::asc2_72x64, lines[i], look);
+    }
+    if (race.mode != RaceMode::grand_prix) {
+        return;
+    }
+    const float offset = 24 + 0.5f * line * static_cast<float>(count);
+    const std::string round = race.round + 1 >= race_rounds ? "FINAL ROUND" : print("ROUND %d", race.round + 1);
+    const float round_squeeze =
+        std::floor(100 * std::min(550 / (0.5f * text_width(Font::asc2_72x64, round)), 1.0f)) / 100;
+    Look over = at(hud, 320, middle_y - offset * size, Side::middle, Align::centre, size);
+    over.scale_x *= 0.5f * wide * round_squeeze;
+    over.scale_y *= 0.5f * high;
+    over.colour = rgb(0, 0xC0, 0xFF, std::clamp(opacity, 0.0f, 1.0f));
+    draw_text(hud.canvas, Font::asc2_72x64, round, over);
+}
+
+// out of time: RETIRE under the view, opening from a flat line over 20 as the results start (game 2
+// has no TIME OVER); a grand prix's total under it. decomp2: race2_ball_unplaced_init, fn_10_1E614,
+// fn_10_1EB08, fn_10_1EB84
+void draw_retire2(Hud& hud, const Race& race, const Racer& racer, int player) {
+    if (race.phase != RacePhase::result || racer.finished) {
+        return;
+    }
+    const int total = race_is_last_round(race) ? race_result_steps : race_round_result_steps;
+    const float since = static_cast<float>(total - race.phase_steps) + hud.alpha;
+    const float open = std::clamp(since / 20, 0.0f, 1.0f);
+    const bool whole = hud.cell == Cell::whole;
+    const float bottom = view_height(hud);
+    Look look = at(hud, whole ? 320 : by_cell(hud, 320, 320, 160), whole ? 390 : bottom - 74, Side::middle,
+                   Align::centre, whole ? 0.7f : 1);
+    look.scale_y *= open;
+    if (whole) {
+        look.colour = rgb(255, 0xA0, 0x55);
+    }
+    draw_text(hud.canvas, whole ? Font::asc2_72x64 : Font::asc2_16x16, "RETIRE", look);
+    if (race.mode != RaceMode::grand_prix) {
+        return;
+    }
+    const int points = race.points[static_cast<std::size_t>(player)];
+    Look sum = at(hud, whole ? 320 : by_cell(hud, 320, 320, 160), whole ? 430 : bottom - 25, Side::middle,
+                  Align::centre, 1);
+    sum.scale_y *= open;
+    // it stays 3 seconds after opening, then fades over one
+    sum.colour = rgb(255, 255, 0x40, std::clamp(1 - (since - 20 - 180) / 60, 0.0f, 1.0f));
+    draw_text(hud.canvas, Font::asc2_16x16, print(points == 1 ? "TOTAL %d POINT" : "TOTAL %d POINTS", points), sum);
+}
+
 void draw_race_hud2(Hud& hud, const World& world, int player) {
     const Race& race = world.race;
     const Racer& racer = race.racers[player];
+    draw_course_banner2(hud, race);
     if (race.time_limit && hud.cell == Cell::whole) {
         draw_clock2(hud, race);
     }

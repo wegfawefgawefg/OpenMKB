@@ -17,6 +17,9 @@ struct CourseFloor {
 void start_course(World& world, Course course, int floor = 1);
 // when the results have been seen
 void leave_course(World& world);
+// the course of a Main game item (Course::story for Story), and back (world/menu.cpp)
+Course main_course(int item);
+int main_item(Course course);
 // the Extra a course leads to (Master Extra for game 2's Master), none for the rest (practice.cpp)
 Course course_extra(Course course);
 // Practice (practice.cpp): the course's floors, then its Extra's and Master's, numbered from 0
